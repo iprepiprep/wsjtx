@@ -1,0 +1,130 @@
+#include "Service.hpp"
+
+#include <QWebSocketServer>
+#include <QWebSocket>
+#include <QJsonObject>
+
+#include "Wire.hpp"
+
+#include "moc_Service.cpp"
+
+namespace RadioLink
+{
+  Service::Service (Link * node, quint64 nodeInstance, QObject * parent)
+    : QObject {parent}
+    , node_ {node}
+    , nodeInstance_ {nodeInstance}
+    , server_ {new QWebSocketServer {QStringLiteral ("ws-radio-link"), QWebSocketServer::NonSecureMode, this}}
+    , sequence_ {0}
+  {
+    connect (server_, &QWebSocketServer::newConnection, this, &Service::handleNewConnection);
+    connect (node_, &Link::statusChanged, this, &Service::handleStatus);
+  }
+
+  Service::~Service ()
+  {
+  }
+
+  bool Service::listen (QHostAddress const& address, quint16 port)
+  {
+    return server_->listen (address, port);
+  }
+
+  QString Service::errorString () const
+  {
+    return server_->errorString ();
+  }
+
+  void Service::handleNewConnection ()
+  {
+    while (auto * socket = server_->nextPendingConnection ())
+      {
+        socket->setParent (this); // the server does not own the sockets it hands out
+
+        Peer peer;
+        peer.name = socket->peerAddress ().toString () + ':' + QString::number (socket->peerPort ());
+        peers_.insert (socket, peer);
+
+        connect (socket, &QWebSocket::textMessageReceived, this, [this, socket] (QString const& text) {
+            handleText (socket, text);
+          });
+        connect (socket, &QWebSocket::disconnected, this, [this, socket] {
+            handleClosed (socket);
+          });
+
+        Q_EMIT note (peer.name + " connected");
+        socket->sendTextMessage (Wire::toText (Wire::hello (nodeInstance_)));
+        sendStatus (socket, peer);
+      }
+  }
+
+  void Service::handleClosed (QWebSocket * socket)
+  {
+    auto const it = peers_.find (socket);
+    if (it == peers_.end ()) return;
+    Q_EMIT note (it->name + " disconnected");
+    peers_.erase (it);
+    socket->deleteLater ();
+  }
+
+  void Service::handleText (QWebSocket * socket, QString const& text)
+  {
+    auto const it = peers_.find (socket);
+    if (it == peers_.end ()) return;
+    auto& peer = *it;
+
+    QJsonObject message;
+    if (!Wire::fromText (text, &message))
+      {
+        refuse (socket, peer, "a message must be one JSON object");
+        return;
+      }
+
+    auto const op = Wire::operation (message);
+    if (op == Wire::Op::setFrequency)
+      {
+        Radio::Frequency dial_frequency {0};
+        unsigned peer_sequence {0};
+        if (!Wire::toSetFrequency (message, &dial_frequency, &peer_sequence))
+          {
+            refuse (socket, peer, "setFrequency needs \"hz\" (a whole number above 0) and \"seq\" (a whole number)");
+            return;
+          }
+        peer.pending.append (qMakePair (++sequence_, peer_sequence));
+        Q_EMIT note (QString {"%1 setFrequency %2 Hz"}.arg (peer.name).arg (dial_frequency));
+        node_->setFrequency (dial_frequency, sequence_);
+      }
+    else
+      {
+        refuse (socket, peer, QString {"unknown operation \"%1\""}.arg (op));
+      }
+  }
+
+  void Service::handleStatus (Status const& status)
+  {
+    status_ = status;
+    for (auto it = peers_.begin (); it != peers_.end (); ++it)
+      {
+        // which of this peer's own commands does the status reflect?
+        auto& peer = it.value ();
+        while (!peer.pending.isEmpty () && peer.pending.first ().first <= status.commandSequence)
+          {
+            peer.reflected = peer.pending.takeFirst ().second;
+          }
+        sendStatus (it.key (), peer);
+      }
+  }
+
+  void Service::sendStatus (QWebSocket * socket, Peer const& peer)
+  {
+    auto status = status_;
+    status.commandSequence = peer.reflected;
+    socket->sendTextMessage (Wire::toText (Wire::status (status)));
+  }
+
+  void Service::refuse (QWebSocket * socket, Peer const& peer, QString const& why)
+  {
+    Q_EMIT note (peer.name + " refused: " + why);
+    socket->sendTextMessage (Wire::toText (Wire::error (why)));
+  }
+}

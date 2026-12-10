@@ -38,8 +38,14 @@ QDebug operator << (QDebug d, Transceiver::TransceiverState const& s)
     << "; LEVEL: " << s.level_ << "dBm"
     << "; POWER: " << s.power_ << "mWatts"
     << "; SWR: " << s.swr_
+#if defined (FEATURE_AUTO_ATU)
+    << "; TUNER: " << (s.tuner_ ? "on" : "off")
+    << "; ATU_TUNING: " << (s.atu_tuning_ ? "yes" : "no")
+    << "; ATU_TUNE_CAP: " << (s.atu_tune_capable_ ? "yes" : "no")
+    << "; TUNER_SW_CAP: " << (s.tuner_switch_capable_ ? "yes" : "no")
+#endif
     << ")\n";
-  return d.space (); 
+  return d.space ();
 }
 #endif
 
@@ -59,6 +65,12 @@ std::ostream& operator << (std::ostream& os, Transceiver::TransceiverState const
     << "; POWER: " << s.power_ << "mWatts"
     << "; SWR: " << s.swr_
     << "; TUNE: " << s.tune_
+#if defined (FEATURE_AUTO_ATU)
+    << "; TUNER: " << s.tuner_
+    << "; ATU_TUNING: " << s.atu_tuning_
+    << "; ATU_TUNE_CAP: " << s.atu_tune_capable_
+    << "; TUNER_SW_CAP: " << s.tuner_switch_capable_
+#endif
     << ")\n";
 }
 
@@ -93,7 +105,14 @@ bool operator != (Transceiver::TransceiverState const& lhs, Transceiver::Transce
     || lhs.txvolume_ != rhs.txvolume_
     || lhs.level_ != rhs.level_
     || lhs.power_ != rhs.power_
-    || lhs.swr_ != rhs.swr_;
+    || lhs.swr_ != rhs.swr_
+#if defined (FEATURE_AUTO_ATU)
+    || lhs.tuner_ != rhs.tuner_
+    || lhs.atu_tuning_ != rhs.atu_tuning_
+    || lhs.atu_tune_capable_ != rhs.atu_tune_capable_
+    || lhs.tuner_switch_capable_ != rhs.tuner_switch_capable_
+#endif
+    ;
 }
 
 bool operator == (Transceiver::TransceiverState const& lhs, Transceiver::TransceiverState const& rhs)

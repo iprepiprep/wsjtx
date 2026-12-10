@@ -213,6 +213,53 @@ void CPlotter::draw(float swide[], bool bScroll, bool bRed)
   }
   m_line++;
 
+#if defined (FEATURE_REMOTE_WEB_UI)
+  // Remote UI: stream this line's spectrum (int16 dB*10 per column) + render params,
+  // so a browser can draw it at full resolution. Sentinel marker lines
+  // (swide[0] >= 1e29) go out as separators; nothing is done when no remote
+  // client is listening.
+  if (receivers (SIGNAL (remoteSpectrum (QByteArray, QVariantMap))) > 0) {
+    QByteArray rdata;
+    int sep = 0;
+    if (swide[0] >= 1.e29) {                     // sentinel = a solid separator line
+      sep = (swide[0] > 1.4e30) ? 2 : 1;         // 2 = red (Tx), 1 = green (time-slot marker)
+    } else {
+      rdata.resize (iz * 2);
+      qint16 * rp = reinterpret_cast<qint16 *> (rdata.data ());
+      for (int i = 0; i < iz; i++) {
+        double v = swide[i] * 10.0;
+        if (v > 32767) v = 32767; else if (v < -32768) v = -32768;
+        rp[i] = qint16 (qRound (v));
+      }
+    }
+    QVariantMap meta;
+    meta["n"] = iz;  meta["scroll"] = bScroll;  meta["sep"] = sep;
+    meta["f0"] = m_startFreq;  meta["hz"] = m_binsPerPixel * m_fftBinWidth;  meta["fmax"] = m_fMax;
+    meta["bpp"] = m_binsPerPixel;  meta["navg"] = m_waterfallAvg;  meta["flat"] = m_Flatten;
+    meta["pg"] = m_plotGain;  meta["pz"] = m_plotZero;  meta["pg2"] = m_plot2dGain;  meta["pz2"] = m_plot2dZero;
+    meta["rx"] = m_rxFreq;  meta["tx"] = m_txFreq;  meta["bw"] = m_barHz;  meta["span"] = m_fSpan;
+    meta["pct"] = m_Percent2DScreen;   // 2D-spectrum share of the height (rest = waterfall)
+    meta["line"] = m_line;
+    // Waterfall timestamp: native stamps once per period when m_line hits the font
+    // height (see below); mirror the same text so the browser can scroll it too.
+    if (!sep && bScroll && m_timestamp != 0 && m_line == painter1.fontMetrics ().height ()) {
+      QString t;
+      if (m_nUTC < 0) {
+        auto start = qt_truncate_date_time_to (QDateTime::currentDateTimeUtc (), m_TRperiod * 1e3)
+                       .toString (m_TRperiod < 60. ? "hh:mm:ss" : "hh:mm");
+        t = QString {"%1    %2"}.arg (start, m_rxBand);
+      } else {
+        auto hr = m_nUTC / 10000;
+        auto start = QTime {hr, (m_nUTC - 10000 * hr) / 100, m_nUTC % 100}
+                       .toString (m_TRperiod < 60. ? "hh:mm:ss" : "hh:mm");
+        t = QString {"%1    %2"}.arg (start).arg (m_rxBand);
+      }
+      meta["ts"] = t;  meta["tsleft"] = (m_timestamp != 2);
+    }
+    emit remoteSpectrum (rdata, meta);
+  }
+#endif
+
   float y2min=1.e30;
   float y2max=-1.e30;
   for(int i=0; i<iz; i++) {
@@ -704,6 +751,10 @@ void CPlotter::DrawOverlay()                   //DrawOverlay()
     painter0.drawLine(x1,yTxTop,x2,yTxTop);
     painter0.drawLine(x2,yTxTop,x2,yTxTop+yh);
   }
+
+#if defined (FEATURE_REMOTE_WEB_UI)
+  m_barHz = bw;   // remember Rx bandwidth for the remote-UI selection box
+#endif
 
   QPainter hoverPainter(&m_HoverOverlayPixmap);
   if (m_bars) {

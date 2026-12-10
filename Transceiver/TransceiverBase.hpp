@@ -116,6 +116,10 @@ protected:
   // this is the rig tuning -- use false if need to turn off tune -- do we need that for anyone?
   virtual void do_audio (bool = false) {}
   virtual void do_tune (bool = false) {}
+#if defined (FEATURE_AUTO_ATU)
+  // persistent antenna-tuner ON/OFF (RIG_FUNC_TUNER), distinct from do_tune (RIG_OP_TUNE)
+  virtual void do_set_tuner (bool = false) {}
+#endif
   virtual void do_period (double) {}
   virtual void do_blocksize (qint32) {}
   virtual void do_spread(double) {}
@@ -138,6 +142,11 @@ protected:
   void update_level (int = 0);
   void update_power (unsigned int = 0);
   void update_swr (unsigned int = 0);
+#if defined (FEATURE_AUTO_ATU)
+  void update_tuner (bool);                            // antenna tuner ON/OFF (dynamic)
+  void update_atu_tuning (bool);                       // antenna-tuner tune cycle in progress (dynamic)
+  void update_capabilities (bool atu_tune, bool tuner_switch);   // static rig caps, set once on connect
+#endif
 
   // Calling this eventually triggers the Transceiver::update(State) signal.
   void update_complete (bool force_signal = false);

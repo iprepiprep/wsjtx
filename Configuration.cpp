@@ -500,6 +500,9 @@ public:
   void transceiver_ptt (bool);
   void transceiver_audio (bool);
   void transceiver_tune (bool);
+#if defined (FEATURE_AUTO_ATU)
+  void transceiver_set_tuner (bool);
+#endif
   void transceiver_period (double, bool = false);
   void transceiver_blocksize (qint32);
   void transceiver_modulator_start (QString, unsigned, double, double, double, bool, bool, double, double);
@@ -1261,6 +1264,14 @@ void Configuration::transceiver_tune (bool on)
   LOG_TRACE (on << ' ' << m_->cached_rig_state_);
   m_->transceiver_tune (on);
 }
+
+#if defined (FEATURE_AUTO_ATU)
+void Configuration::transceiver_set_tuner (bool on)
+{
+  LOG_TRACE (on << ' ' << m_->cached_rig_state_);
+  m_->transceiver_set_tuner (on);
+}
+#endif
 
 void Configuration::transceiver_period (double period, bool force)
 {
@@ -5204,6 +5215,17 @@ void Configuration::impl::transceiver_audio (bool on)
     Q_EMIT set_transceiver (cached_rig_state_, ++transceiver_command_number_);
   }
 }
+
+#if defined (FEATURE_AUTO_ATU)
+void Configuration::impl::transceiver_set_tuner (bool on)
+{
+  cached_rig_state_.online (true); // we want the rig online
+  set_cached_mode ();
+  cached_rig_state_.tuner (on);
+  LOG_TRACE ("emitting set_transceiver: requested state:" << cached_rig_state_);
+  Q_EMIT set_transceiver (cached_rig_state_, ++transceiver_command_number_);
+}
+#endif
 
 void Configuration::impl::transceiver_tune (bool on)
 {

@@ -92,6 +92,10 @@ class FoxLogWindow;
 class CabrilloLogWindow;
 class ColorHighlighting;
 class MessageClient;
+#if defined (FEATURE_REMOTE_WEB_UI)
+class RemoteProto;
+class RemoteBridge;
+#endif
 class QTime;
 class WSPRBandHopping;
 class HelpTextWindow;
@@ -353,6 +357,10 @@ private slots:
   void on_rptSpinBox_valueChanged(int n);
   void killFile();
   void on_tuneButton_clicked (bool);
+#if defined (FEATURE_AUTO_ATU)
+  void atuTuneRequested ();          // start an antenna-tuner tune cycle
+  void tunerToggled (bool);          // switch the antenna tuner on/off
+#endif
   void on_pbR2T_clicked();
   void on_pbT2R_clicked();
   void acceptQSO (QDateTime const&, QString const& call, QString const& grid
@@ -381,6 +389,11 @@ private slots:
   void alertQSYmessage();
   void on_actionShort_list_of_add_on_prefixes_and_suffixes_triggered();
   void band_changed (Frequency);
+#if defined (FEATURE_REMOTE_WEB_UI)
+  void remoteSetDialFrequency (Frequency);   // remote-UI QSY
+  void remoteOpenWav (QString const& fname); // remote-UI: decode a .wav (testing)
+  void remoteDoubleClick (QString const& lineText, int window, quint8 modifiers); // remote reply-by-double-click
+#endif
   void monitor (bool);
   void end_tuning ();
   void stop_tuning ();
@@ -958,6 +971,16 @@ private:
   bool m_tx_when_ready;
   bool m_transmitting;
   bool m_tune;
+#if defined (FEATURE_AUTO_ATU)
+  // The ATU control (remote/doc/URS.md, ATU-1 to ATU-11). The buttons
+  // are made in the constructor, not in the .ui, so that the feature flag
+  // covers them. atuButton is the one the operator sees; the two hidden
+  // buttons are the command sinks, also driven by the remote browser UI.
+  QPushButton * m_atuButton {nullptr};
+  QPushButton * m_atuTuneButton {nullptr};
+  QPushButton * m_tunerButton {nullptr};
+  bool m_tunerSyncing {false};   // suppress tunerToggled while syncing to rig state
+#endif
   bool m_tx_watchdog;           // true when watchdog triggered
   bool m_block_pwr_tooltip;
   bool m_PwrBandSetOK;
@@ -968,6 +991,11 @@ private:
   QProgressDialog m_optimizingProgress;
   QTimer m_heartbeat;
   MessageClient * m_messageClient;
+#if defined (FEATURE_REMOTE_WEB_UI)
+  RemoteProto * m_remoteProto = nullptr;   // remote browser UI (WebSocket and HTTP server)
+  RemoteBridge * m_remoteBridge = nullptr; // meta-object widget mirror
+  QString m_remoteDblClickLine;            // remote reply: overrides the clicked decode line (empty = local cursor)
+#endif
   PSKReporter m_psk_Reporter;
   DisplayManual m_manual;
   QHash<QString, QVariant> m_pwrBandTxMemory; // Remembers power level by band

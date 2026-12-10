@@ -172,6 +172,9 @@ option (WSJT_BUILD_TESTS "Build test programs." ON)
 option (WSJT_FOX_OTP "Enable Fox OTP Verification Messages." ON)
 option (WSJT_SKIP_BUNDLE_FIXUP "Skip install-time bundle dependency fixup." OFF)
 option (WSJT_SKIP_MAP65 "Skip building MAP65 EME decoder (legacy Fortran; fails on GCC 15)." OFF)
+option (FEATURE_REMOTE_WEB_UI "Build the remote browser UI: an in-process WebSocket and HTTP server that mirrors the Qt UI (remote/doc/SAD.md Part 1)." ON)
+option (FEATURE_RADIO_LINK "Build the radio link: the Radio Node program rig and the rig \"Radio Node (rig.exe)\" (remote/doc/SAD.md Part 2)." ON)
+option (FEATURE_AUTO_ATU "Build the ATU button: switch the radio's antenna tuner on/off and start a tune cycle (remote/doc/URS.md, ATU-1 to ATU-11)." ON)
 CMAKE_DEPENDENT_OPTION (WSJT_QDEBUG_IN_RELEASE "Leave Qt debugging statements in Release configuration." OFF
   "NOT is_debug_build" OFF)
 CMAKE_DEPENDENT_OPTION (WSJT_ENABLE_EXPERIMENTAL_FEATURES "Enable features not fully ready for public releases." ON
@@ -305,6 +308,37 @@ set (wsjt_qt_CXXSRCS
 set (wsjt_qtmm_CXXSRCS
   Audio/BWFFile.cpp
   )
+
+# the remote browser UI (remote/doc/SAD.md Part 1)
+if (FEATURE_REMOTE_WEB_UI)
+  set (wsjt_qt_CXXSRCS
+    ${wsjt_qt_CXXSRCS}
+    remote/WebUI/RemoteProto.cpp
+    remote/WebUI/RemoteBridge.cpp
+    )
+  message (STATUS "Including the remote browser UI")
+endif ()
+
+# The radio link (remote/doc/SAD.md Part 2). The link itself and
+# the rig that uses it are in wsjt_qt, shared by wsjtx and rig; the
+# rest makes up rig, the Radio Node.
+if (FEATURE_RADIO_LINK)
+  set (wsjt_qt_CXXSRCS
+    ${wsjt_qt_CXXSRCS}
+    remote/RadioLink/RadioLinkTransceiver.cpp
+    remote/RadioLink/Link.cpp
+    remote/RadioLink/Wire.cpp
+    remote/RadioLink/Client.cpp
+    )
+  set (rig_CXXSRCS
+    remote/RadioLink/rig_main.cpp
+    remote/RadioLink/Node.cpp
+    remote/RadioLink/Service.cpp
+    remote/RadioLink/ModemState.cpp
+    getfile.cpp                 # gran (), which rig control in wsjt_qt uses
+    )
+  message (STATUS "Including the radio link and the Radio Node (rig)")
+endif ()
 
 set (jt9_FSRCS
   lib/jt9.f90
@@ -868,6 +902,7 @@ set (all_CXXSRCS
   ${wsjt_qtmm_CXXSRCS}
   ${wsjtx_CXXSRCS}
   ${qcp_CXXSRCS}
+  ${rig_CXXSRCS}
   )
 
 set (all_C_and_CXXSRCS
@@ -1089,6 +1124,16 @@ find_package (Usb REQUIRED)
 
 if (WSJT_FOX_OTP)
   add_definitions (-DFOX_OTP)
+endif ()
+if (FEATURE_REMOTE_WEB_UI)
+  add_definitions (-DFEATURE_REMOTE_WEB_UI)
+endif ()
+if (FEATURE_RADIO_LINK)
+  add_definitions (-DFEATURE_RADIO_LINK)
+endif ()
+if (FEATURE_AUTO_ATU)
+  add_definitions (-DFEATURE_AUTO_ATU)
+  message (STATUS "Including the antenna tuner (ATU) control")
 endif ()
 
 #
@@ -1758,6 +1803,45 @@ else ()
 endif ()
 target_link_libraries (wsjtx Qt5::SerialPort wsjt_cxx wsjt_qt wsjt_qtmm ${FFTW3_LIBRARIES} ${LIBM_LIBRARIES})
 
+if (FEATURE_REMOTE_WEB_UI)
+  # the page of the remote browser UI, served from beside the program
+  configure_file (remote/WebUI/remoteproto.html remoteproto.html COPYONLY)
+endif ()
+
+if (FEATURE_RADIO_LINK)
+  # The Radio Node, rig: the radio-side program of the split
+  # (remote/doc/SAD.md Part 2). A console program with no
+  # operator interface.
+  generate_version_info (rig_VERSION_RESOURCES
+    NAME rig
+    BUNDLE ${PROJECT_BUNDLE_NAME}
+    ICON ${WSJTX_ICON_FILE}
+    FILE_DESCRIPTION "rig - WSJT-X Radio Node"
+    )
+  add_executable (rig ${rig_CXXSRCS} ${rig_VERSION_RESOURCES})
+  if (WIN32)
+    set_target_properties (rig PROPERTIES WIN32_EXECUTABLE OFF)
+  endif ()
+  # These are static libraries, so the order matters: rig control in
+  # wsjt_qt uses the logging in wsjt_cxx and routines of the Fortran
+  # library, which therefore come after it. The Fortran library in turn
+  # uses C routines of wsjt_cxx, which is why that is named again below.
+  target_link_libraries (rig wsjt_qt wsjt_cxx)
+  # the same Fortran library variant as wsjtx, so that it is built once
+  if ((NOT ${OPENMP_FOUND}) OR APPLE)
+    target_link_libraries (rig wsjt_fort)
+  else ()
+    target_link_libraries (rig wsjt_fort_omp)
+    if (OpenMP_C_FLAGS)
+      set_target_properties (rig PROPERTIES
+        COMPILE_FLAGS "${OpenMP_C_FLAGS}"
+        LINK_FLAGS "${OpenMP_C_FLAGS}"
+        )
+    endif ()
+  endif ()
+  target_link_libraries (rig wsjt_cxx Qt5::Network Qt5::WebSockets ${FFTW3_LIBRARIES} ${LIBM_LIBRARIES})
+endif ()
+
 # make a library for WSJT-X UDP servers
 # add_library (wsjtx_udp SHARED ${UDP_library_CXXSRCS})
 add_library (wsjtx_udp-static STATIC ${UDP_library_CXXSRCS})
@@ -1838,6 +1922,18 @@ install (TARGETS wsjtx
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime
   BUNDLE DESTINATION . COMPONENT runtime
   )
+
+if (FEATURE_REMOTE_WEB_UI)
+  install (FILES remote/WebUI/remoteproto.html
+    DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime
+    )
+endif ()
+
+if (FEATURE_RADIO_LINK)
+  install (TARGETS rig
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime
+    )
+endif ()
 
 # install (TARGETS wsjtx_udp EXPORT udp
 #   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}

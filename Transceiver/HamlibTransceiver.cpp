@@ -8,6 +8,9 @@
 #include <QStandardPaths>
 #include <QFile>
 #include <QTimer>
+#if defined (FEATURE_AUTO_ATU)
+#include <QDateTime>
+#endif
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -656,6 +659,16 @@ int HamlibTransceiver::do_start ()
   do_pwr2_ &= (!m_->is_dummy_ && rig_get_function_ptr (m_->model_, RIG_FUNCTION_GET_LEVEL) && (rig_get_caps_int (m_->model_, RIG_CAPS_HAS_GET_LEVEL) & RIG_LEVEL_RFPOWER) == RIG_LEVEL_RFPOWER);
   do_swr_ &= (!m_->is_dummy_ && rig_get_function_ptr (m_->model_, RIG_FUNCTION_GET_LEVEL) && (rig_get_caps_int (m_->model_, RIG_CAPS_HAS_GET_LEVEL) & RIG_LEVEL_SWR) == RIG_LEVEL_SWR);
 
+#if defined (FEATURE_AUTO_ATU)
+  // Antenna-tuner capabilities (ignored for dummy rigs). RIG_OP_TUNE = run a tune
+  // cycle now; RIG_FUNC_TUNER = read/set the persistent tuner ON/OFF state.
+  bool const atu_tune_capable = !m_->is_dummy_ && rig_has_vfo_op (m_->rig_.data (), RIG_OP_TUNE);
+  tuner_switch_capable_ = !m_->is_dummy_
+    && rig_has_get_func (m_->rig_.data (), RIG_FUNC_TUNER)
+    && rig_has_set_func (m_->rig_.data (), RIG_FUNC_TUNER);
+  CAT_TRACE ("ATU caps: RIG_OP_TUNE=" << atu_tune_capable << " RIG_FUNC_TUNER=" << tuner_switch_capable_);
+  update_capabilities (atu_tune_capable, tuner_switch_capable_);
+#endif
   // the Net rigctl back end promises all functions work but we must
   // test get_vfo as it determines our strategy for Icom rigs
   vfo_t vfo;
@@ -1228,6 +1241,34 @@ void HamlibTransceiver::do_poll ()
      }
    }
 
+#if defined (FEATURE_AUTO_ATU)
+  // Antenna tuner ON/OFF (only if the rig advertises RIG_FUNC_TUNER)
+  bool tuner_on_now = false;
+  bool tuner_read_ok = false;
+  if (tuner_switch_capable_)
+    {
+      int st;
+      if (RIG_OK == rig_get_func (m_->rig_.data (), RIG_VFO_CURR, RIG_FUNC_TUNER, &st))
+        {
+          CAT_TRACE ("rig_get_func TUNER=" << st);
+          tuner_on_now = (st != 0);
+          tuner_read_ok = true;
+          update_tuner (tuner_on_now);
+        }
+    }
+  // Maintain the derived ATU tune-cycle state. During a tune the FT-710 reports the
+  // tuner not-on (AC P3=3), so the cycle is "done" once it reads on again after having
+  // read not-on; a safety timeout covers rigs/paths where that transition is missed.
+  if (atu_tuning_)
+    {
+      qint64 const el = QDateTime::currentMSecsSinceEpoch () - atu_tune_start_ms_;
+      if (tuner_read_ok && !tuner_on_now) atu_tune_seen_off_ = true;
+      if ((tuner_read_ok && tuner_on_now && atu_tune_seen_off_) || el > 8000)
+        atu_tuning_ = false;
+      update_atu_tuning (atu_tuning_);
+    }
+#endif
+
   if (ptt_on_) {
     // update PWR and SWR
     value_t strength;
@@ -1320,6 +1361,15 @@ void HamlibTransceiver::do_tune (bool on)
           // ptt button will stay lit if error message is displaye
           m_->error_check(rig_vfo_op (m_->rig_.data (), RIG_VFO_CURR, RIG_OP_TUNE), "turning TUNE on");
           update_PTT (false);
+#if defined (FEATURE_AUTO_ATU)
+          // RIG_OP_TUNE returns immediately; the radio tunes asynchronously with no
+          // "done" signal. Mark a tune cycle in progress now (shows red at once);
+          // do_poll clears it when the tuner settles on again, or on a safety timeout.
+          atu_tuning_ = true;
+          atu_tune_start_ms_ = QDateTime::currentMSecsSinceEpoch ();
+          atu_tune_seen_off_ = false;
+          update_atu_tuning (true);
+#endif
         }
     }
 #if 0
@@ -1334,3 +1384,13 @@ void HamlibTransceiver::do_tune (bool on)
     }
 #endif
 }
+
+#if defined (FEATURE_AUTO_ATU)
+void HamlibTransceiver::do_set_tuner (bool on)
+{
+  CAT_TRACE ("Set tuner: " << on << " " << state ());
+  if (!tuner_switch_capable_) return;
+  m_->error_check (rig_set_func (m_->rig_.data (), RIG_VFO_CURR, RIG_FUNC_TUNER, on ? 1 : 0),
+                   on ? tr ("turning tuner on") : tr ("turning tuner off"));
+}
+#endif

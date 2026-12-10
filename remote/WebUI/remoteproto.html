@@ -1,0 +1,754 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WSJT-X Remote</title>
+<style>
+  :root{
+    --bg:#eceae4; --panel:#f4f3ef; --line:#9a968c; --line2:#b9b5ab;
+    --btn:linear-gradient(#fdfdfd,#e6e4dd); --btn-b:#8f8b80; --txt:#1c1a16;
+    --mono:'Consolas','DejaVu Sans Mono',monospace;
+    --amber:#ffd21e; --green:#28b14c; --cyan:#36a6d6; --red:#d8392b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#58564f;color:var(--txt);
+       font:13px/1.35 'Segoe UI',system-ui,sans-serif;}
+  .app{max-width:1180px;margin:10px auto;background:var(--bg);
+       border:1px solid #333;box-shadow:0 6px 30px #0007;}
+  /* menu */
+  .menubar{display:flex;gap:2px;align-items:center;padding:3px 6px;
+           background:linear-gradient(#f6f5f1,#e5e3dc);border-bottom:1px solid var(--line);}
+  .menubar .m{padding:2px 8px;border-radius:3px;cursor:default}
+  .menubar .m:hover{background:#d5e3f3}
+  .menubar .sp{flex:1}
+  .conn{font-size:10px;color:#555;display:flex;align-items:center;gap:6px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--red)}
+  .dot.up{background:var(--green)}
+  .conn input{width:120px;font:10px var(--mono);padding:1px 4px;border:1px solid var(--line)}
+  /* window panels */
+  .win{margin:8px;border:1px solid var(--line);background:var(--panel)}
+  .win-title{font-size:10px;font-weight:600;color:#444;padding:2px 7px;
+             background:linear-gradient(#eeece6,#dedcd4);border-bottom:1px solid var(--line2)}
+  /* waterfall */
+  .wf{display:block;width:100%;height:150px;background:#000}
+  .wf-wrap{position:relative;line-height:0}
+  #wfControls{position:absolute;top:3px;left:3px;z-index:3;margin:0;cursor:pointer}   /* native: show/hide the control bar */
+  #wfCur{position:absolute;top:0;bottom:0;border-left:1px solid rgba(255,255,255,.9);border-right:1px solid rgba(255,255,255,.9);background:rgba(255,255,255,.08);pointer-events:none;display:none}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:100}
+  .modal[hidden]{display:none}
+  .modal-box{background:#f4f3ef;border:1px solid #8a8a82;border-radius:6px;padding:14px 16px;min-width:340px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+  .modal-title{font-weight:700;font-size:13px;margin-bottom:10px}
+  .qso-grid{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;font-size:13px}
+  .qso-grid input{padding:3px 6px;border:1px solid #bbb;border-radius:3px;font:13px var(--mono);width:180px}
+  .qso-grid input[readonly]{background:#eceae4;color:#666}
+  .modal-btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+  .modal-btns button{padding:4px 14px;font-weight:600}
+  .modal-btns .primary{background:#2b6cb0;color:#fff;border-color:#214f80}
+  .wf-axis{display:flex;justify-content:space-between;font:10px var(--mono);
+           color:#555;padding:1px 6px;background:#dedcd4;border-bottom:1px solid var(--line2)}
+  .wf-ctrls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:5px 7px;font-size:10px}
+  .wf-ctrls .grp{display:flex;gap:5px;align-items:center}
+  .wf-ctrls .vline{width:1px;align-self:stretch;background:var(--line2)}
+  input[type=range]{height:14px}
+  /* generic controls */
+  select,input[type=number],input[type=text]{font:13px var(--mono);
+    border:1px solid var(--line);background:#fff;padding:1px 3px}
+  [hidden]{display:none!important}   /* flex/grid display rules must not override the hidden attribute */
+  .spin{display:flex;align-items:center;gap:4px;white-space:nowrap}
+  .spin input{width:58px;text-align:right}
+  button,.btn{font:13px 'Segoe UI',sans-serif;background:var(--btn);
+    border:1px solid var(--btn-b);border-radius:3px;padding:2px 8px;cursor:default;color:var(--txt)}
+  button:hover{background:#eef4fb}
+  .chk{display:flex;align-items:center;gap:4px;white-space:nowrap}
+  /* decode panes */
+  .decodes{display:flex;gap:1px;background:var(--line2)}
+  .pane{flex:1;background:#fff;display:flex;flex-direction:column;min-width:0}
+  .pane-title{text-align:center;font-weight:600;padding:2px;background:#f0eee8;border-bottom:1px solid #ddd}
+  .pane-head{font:10px var(--mono);color:#777;padding:1px 6px;background:#f6f5f0;border-bottom:1px solid #eee;white-space:pre}
+  .pane-body{height:252px;overflow:auto;font:13px var(--mono);padding:2px 6px;white-space:pre}
+  .pane-body .r{padding:0;cursor:pointer}
+  .cq{background:#c7f0cf}      /* CQ highlight */
+  .me{background:#ffe9a8}      /* directed at me */
+  .new{background:#d9ebff}
+  /* lower panel */
+  .bands{display:flex;flex-direction:column;gap:3px;padding:6px}
+  .bandrow{display:flex;gap:2px}
+  .bandrow button{flex:1;padding:2px 0;font-size:10px}
+  .bandrow button.act{background:#00ff00;border-color:#00a000;font-weight:600}
+  .actions{display:flex;flex-wrap:wrap;gap:3px;align-items:center;padding:6px;border-bottom:1px solid var(--line2)}
+  .actions .big{padding:3px 10px;font-weight:600}
+  .actions .big:disabled{opacity:.4;cursor:not-allowed}
+  .on-green{background:#00ff00;border-color:#00a000;color:#000}
+  .on-cyan{background:var(--cyan);border-color:#2b86b0;color:#fff}
+  .off-red{color:var(--red);font-weight:600}
+  .on-red{background:#ff0000;border-color:#a82a20;color:#fff}
+  /* control cluster */
+  .cluster{display:flex;gap:8px;padding:8px;overflow-x:auto}
+  .blk{border:1px solid var(--line2);padding:6px;border-radius:3px;background:#f8f7f3}
+  .blk .hd{font-size:10px;color:#888;text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}
+  /* band/mode */
+  .bandmode{display:flex;gap:8px;font-size:10px}
+  .bandmode input,.bandmode button,.bandmode select{font-size:10px}
+  .meter{width:16px;height:150px;background:#111;border:1px solid #000;position:relative;align-self:center}
+  .meter i{position:absolute;bottom:0;left:0;right:0;height:0;
+           background:linear-gradient(#bfffd0,#28b14c);transition:height .1s}
+  .modes{display:flex;flex-direction:column;gap:2px}
+  .modes button{padding:2px 10px;text-align:center}
+  .modes .act{background:#00e000;border-color:#00a000;color:#000;font-weight:600}
+  /* dial + qso + clock */
+  .lcd{background:#000;color:var(--amber);font:700 22px var(--mono);
+       text-align:center;padding:4px 10px;letter-spacing:1px;border:1px solid #000}
+  .lcd.sm{font-size:13px;font-weight:600}
+  .qso{display:flex;flex-direction:column;gap:5px;margin:6px 0}
+  .qso .row{display:flex;gap:6px}
+  .qso .f{flex:1;display:flex;flex-direction:column;gap:2px}
+  .qso .f label{font-size:10px;color:#777}
+  .qso .f input{text-align:center}
+  .az{text-align:center;font:10px var(--mono);color:#555}
+  /* tx audio col */
+  .txaud{display:flex;flex-direction:column;gap:5px;font-size:10px}
+  .txaud input,.txaud button,.txaud select{font-size:10px}
+  .txaud .spin{justify-content:center;gap:6px;border:1px solid var(--line);border-radius:3px;background:#fff;padding:1px 4px}
+  .txaud .spin input{border:none;background:transparent;width:auto;min-width:40px;text-align:center;padding:0}
+  .ftolrow{display:flex;gap:6px;align-items:center;justify-content:center}
+  .chkrow{display:flex;gap:12px;align-items:center;justify-content:space-between}
+  .cqresp{flex:1;min-width:0;padding:1px 4px;border:1px solid var(--line);background:#fff;font:inherit}
+  /* tx messages */
+  .txmsgs{display:flex;min-width:360px;font-size:10px;align-self:start}
+  .txmsgs input,.txmsgs button{font-size:10px;padding:1px 4px;line-height:1.1}
+  .tabs{display:flex;flex-direction:column;border-right:1px solid var(--line2)}
+  .tabs .t{padding:8px 7px;border:1px solid var(--line2);border-right:none;background:#e7e5dd;cursor:pointer}
+  .tabs .t.act{background:#f8f7f3;font-weight:700}
+  .tabpage{flex:1;padding:0 0 0 6px}
+  .msggrid{display:grid;grid-template-columns:1fr auto auto;gap:1px 6px;align-items:center;align-content:start}
+  .msggrid .h{font-size:10px;color:#888;text-align:center}
+  .msggrid input{width:100%}
+  .msggrid .txb{padding:1px 8px}
+  .ph{color:#888;padding:14px;text-align:center;font-style:italic}
+  /* pwr */
+  .pwr{display:flex;flex-direction:column;align-items:center;gap:4px}
+  .pwr input{writing-mode:vertical-lr;direction:rtl;width:18px;height:150px}   /* 0 at bottom; blue fill = power (grows upward), handle near top at high power */
+  /* status bar */
+  .status{display:flex;align-items:center;gap:1px;border-top:1px solid var(--line);font-size:10px}
+  .status .cell{padding:3px 8px;border-right:1px solid var(--line2);white-space:nowrap}
+  .status .rx{background:#bfe9c6}
+  .status .grow{flex:1;border-right:none}
+  .prog{position:relative;display:inline-block;vertical-align:middle;width:170px;height:16px;background:#dfe3df;border:1px solid var(--line);overflow:hidden}
+  .prog i{position:absolute;inset:0 auto 0 0;width:0;background:#39b54a}
+  .prog span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:10px var(--mono)}
+  /* placeholder UI not yet wired to wsjtx.exe */
+  .stub{opacity:.35;filter:grayscale(1);pointer-events:none;}
+  /* when not connected, the whole operational UI (main window + waterfall) is greyed
+     and inert - it reflects WSJT-X state, which is unavailable. The header (connection
+     status + host) stays active so the user can see/fix the connection. */
+  .app.offline section.win{opacity:.35;filter:grayscale(1);pointer-events:none;}
+  .pane-body .nc{color:#9a9a9a;font-style:italic;}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- menu bar -->
+  <div class="menubar">
+    <span class="stub"><span class="m">File</span><span class="m">Configurations</span><span class="m">View</span>
+    <span class="m">Filters</span><span class="m">Mode</span><span class="m">Decode</span>
+    <span class="m">Save</span><span class="m">Tools</span><span class="m">Help</span></span>
+    <span class="sp"></span>
+    <span class="conn"><span class="dot" id="dot"></span><span id="connTxt">connecting…</span>
+      <input id="host" title="wsjtx.exe host:port"></span>
+  </div>
+
+  <!-- main window -->
+  <section class="win">
+    <!-- decode panes -->
+    <div class="decodes live">
+      <div class="pane">
+        <div class="pane-title">Band Activity</div>
+        <div class="pane-head"> UTC   dB   DT  Freq  Dr</div>
+        <div class="pane-body" id="bandAct"></div>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Rx Frequency</div>
+        <div class="pane-head"> UTC   dB   DT  Freq  Dr</div>
+        <div class="pane-body" id="rxFreq"></div>
+      </div>
+    </div>
+
+    <!-- band buttons -->
+    <div class="bands live" id="bandsRow"></div>
+
+    <!-- action strip -->
+    <div class="actions">
+      <label class="chk live"><input type="checkbox" id="cqOnly">CQ only</label>
+      <label class="chk live"><input type="checkbox" id="bpChk">BP</label>
+      <button class="big live" id="btnLogQso">Log QSO</button>
+      <button class="big live" id="btnStop">Stop</button>
+      <button class="big live" id="btnMonitor">Monitor</button>
+      <button class="big live" id="btnErase">Erase</button>
+      <button class="big live" id="btnClrAvg">Clear Avg</button>
+      <button class="big live" id="btnDecode">Decode</button>
+      <button class="big off-red live" id="btnEnableTx">Enable Tx</button>
+      <button class="big live" id="btnHaltTx">Halt Tx</button>
+      <button class="big live" id="btnTune">Tune</button>
+      <button class="big live" id="btnAtu" title="Left-click: enable/disable tuner. Right-click: tune." disabled>ATU</button>
+      <span class="sp" style="flex:1"></span>
+      <label class="chk live"><input type="checkbox" id="menusChk">Menus</label>
+    </div>
+
+    <!-- control cluster -->
+    <div class="cluster">
+
+      <!-- band / mode -->
+      <div class="blk bandmode">
+        <div>
+          <div class="spin" style="margin-bottom:4px"><select id="bandSel"></select></div>
+          <div class="spin"><span>NB</span><input type="number" id="nb" value="" style="width:40px"> %</div>
+        </div>
+        <div class="meter live" title="Rx level"><i id="meterFill"></i></div>
+        <div class="modes">
+          <button id="modeH" title="Hound">H</button><button id="modeFT8" data-mode="FT8">FT8</button><button id="modeFT4" data-mode="FT4">FT4</button>
+          <button id="modeFT2" data-mode="FT2">FT2</button><button id="modeMSK" data-mode="MSK144">MSK</button><button id="modeQ65" data-mode="Q65">Q65</button>
+          <button id="modeJT65" data-mode="JT65">JT65</button><button id="modeEcho" data-mode="Echo">Echo</button>
+        </div>
+      </div>
+
+      <!-- dial + QSO + clock -->
+      <div class="blk">
+        <div class="lcd live" id="dial">—</div>
+        <div class="qso">
+          <div class="row">
+            <div class="f"><label>DX Call</label><input type="text" id="dxCall" class="live" readonly></div>
+            <div class="f"><label>DX Grid</label><input type="text" id="dxGrid" class="live" readonly></div>
+          </div>
+          <div class="az live" id="az"></div>
+          <div class="row" style="justify-content:center">
+            <button id="btnLookup">Lookup</button><button id="btnAdd">Add</button><button id="btnIgnore">Ignore</button>
+          </div>
+        </div>
+        <div class="lcd sm" id="clock">----</div>
+      </div>
+
+      <!-- tx audio (reflects the native TX control group; rows follow native visibility) -->
+      <div class="blk txaud">
+        <div class="hd">TX</div>
+        <div class="chkrow">
+          <label class="chk live"><input type="checkbox" id="txEven">Tx even/1st</label>
+          <label class="chk live"><input type="checkbox" id="holdTx">Hold Tx Freq</label>
+        </div>
+        <div class="spin live"><span>Tx</span><input type="number" id="txDf" readonly> Hz</div>
+        <div class="ftolrow live"><button id="btnR2T" title="Set Tx frequency to Rx frequency">▲</button><button id="btnT2R" title="Set Rx frequency to Tx frequency">▼</button><span class="spin" id="fTolWrap" hidden>F Tol<input type="number" id="fTol" readonly style="width:46px"></span></div>
+        <div class="spin live"><span>Rx</span><input type="number" id="rxDf" readonly> Hz</div>
+        <div class="spin live"><span>Report</span><input type="number" id="report" readonly></div>
+        <div class="spin live" id="trRow" hidden><span>T/R</span><input type="number" id="trPeriod" readonly> s</div>
+        <div class="spin live" id="submodeRow" hidden><span>Submode</span><input type="text" id="submode" readonly style="width:36px"></div>
+        <div class="chkrow"><label class="chk live"><input type="checkbox" id="autoSeq">Auto Seq</label>
+          <select id="cqResp" class="cqresp">
+            <option>CQ: None</option><option>CQ: First</option><option>CQ: Max Dist</option><option>CQ: Max dB</option><option>CQ: Min dB</option>
+          </select></div>
+      </div>
+
+      <!-- tx messages (reflects the native Generate Std Msgs panel) -->
+      <div class="blk txmsgs">
+        <div class="msggrid">
+          <button class="live" id="btnGenMsgs" style="grid-column:1">Generate Std Msgs</button><div class="h">Next</div><div class="h">Now</div>
+          <input id="txm1"><input type="radio" name="nx" id="txn1"><button class="txb live" id="txb1">Tx 1</button>
+          <input id="txm2"><input type="radio" name="nx" id="txn2"><button class="txb live" id="txb2">Tx 2</button>
+          <input id="txm3"><input type="radio" name="nx" id="txn3"><button class="txb live" id="txb3">Tx 3</button>
+          <input id="txm4"><input type="radio" name="nx" id="txn4"><button class="txb live" id="txb4">Tx 4</button>
+          <input id="txm5"><input type="radio" name="nx" id="txn5"><button class="txb live" id="txb5">Tx 5</button>
+          <input id="txm6"><input type="radio" name="nx" id="txn6"><button class="txb live" id="txb6">Tx 6</button>
+        </div>
+      </div>
+
+      <!-- pwr -->
+      <div class="blk pwr"><div class="hd">Pwr</div><input type="range" id="pwr" min="0" max="450"></div>
+    </div>
+
+    <!-- status bar -->
+    <div class="status">
+      <span class="cell live" id="txStatus">—</span>
+      <span class="cell live" id="modeCell"></span>
+      <span class="cell live" id="nDec"></span>
+      <span class="cell live" id="lastTx"></span>
+      <span class="cell grow"></span>
+      <span class="cell live" id="pwrSwr" hidden></span>
+      <span class="cell live"><span class="prog"><i id="progFill"></i><span id="progTxt"></span></span></span>
+      <span class="cell live" id="wdCell"></span>
+    </div>
+  </section>
+
+  <!-- waterfall window (below the main window) -->
+  <section class="win">
+    <div class="wf-wrap"><canvas id="wf" class="wf live"></canvas><div id="wfCur"></div><input type="checkbox" id="wfControls" title="Show controls" checked></div>
+    <div class="wf-ctrls">
+      <div class="grp"><label class="chk"><input type="checkbox" id="wfBars">Bars</label>
+           <label class="chk"><input type="checkbox" id="wfFreq">Freq</label></div>
+      <div class="grp"><span class="spin">Bins/Pixel<input type="number" id="wfBpp" min="1" max="1000"></span></div>
+      <div class="grp"><span class="spin">Start Hz<input type="number" id="wfStart" min="0" max="4900" step="100"></span>
+           <span class="spin">N Avg<input type="number" id="wfNavg" min="1" max="500"></span></div>
+      <div class="vline"></div>
+      <div class="grp">Palette <select id="wfPalette"></select>
+           <button id="wfAdjust">Adjust…</button></div>
+      <div class="vline"></div>
+      <div class="grp"><label class="chk"><input type="checkbox" id="wfFlatten">Flatten</label>
+           <label class="chk"><input type="checkbox" id="wfRef">Ref</label>
+           <select id="wfAvgMode"><option>Current</option><option>Cumulative</option><option>Linear Avg</option><option>Reference</option><option>Q65_Sync</option><option>Total power (dB)</option></select></div>
+      <div class="grp">WF <input type="range" id="wfGain" min="-50" max="50"> Zero <input type="range" id="wfZero" min="-50" max="50"></div>
+      <div class="grp">Spec <input type="range" id="wfGain2d" min="-50" max="50"> Zero <input type="range" id="wfZero2d" min="-50" max="50"></div>
+    </div>
+  </section>
+</div>
+
+<!-- Log QSO dialog (reflects the native dialog; opens on demand or automatically) -->
+<div id="qsoModal" class="modal" hidden>
+  <div class="modal-box">
+    <div class="modal-title">Log QSO</div>
+    <div class="qso-grid">
+      <label>Call</label><input id="qCall">
+      <label>Grid</label><input id="qGrid">
+      <label>Start</label><input id="qStart">
+      <label>End</label><input id="qEnd">
+      <label>Mode</label><input id="qMode">
+      <label>Band</label><input id="qBand">
+      <label>Sent</label><input id="qSent">
+      <label>Rcvd</label><input id="qRcvd">
+      <label>Name</label><input id="qName">
+      <label>Comments</label><input id="qComments">
+    </div>
+    <div class="modal-btns"><button id="qsoCancel">Cancel</button><button id="qsoOk" class="primary">OK — Log</button></div>
+  </div>
+</div>
+
+<script>
+  const $ = id => document.getElementById(id);
+  let ws, retry;
+  // ATU button state: enabled when the rig supports either action; colour shows
+  // tuning (red) over tuner-on (green) over default. See updateAtu().
+  let atuTuneCap=false, atuTunerCap=false, atuOn=false, atuTuning=false;
+  function updateAtu(){
+    const b=$('btnAtu'); if(!b) return;
+    b.disabled = !(atuTuneCap||atuTunerCap);
+    b.classList.toggle('on-red', atuTuning);
+    b.classList.toggle('on-green', !atuTuning && atuOn);
+  }
+  const fmtDial = hz => {
+    const mhz=Math.floor(hz/1e6), khz=Math.floor((hz%1e6)/1000), h=Math.floor(hz%1000);
+    return `${mhz}.${String(khz).padStart(3,'0')} ${String(h).padStart(3,'0')}`;
+  };
+  function appendDecode(paneId, text, color){
+    const el = $(paneId);
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+    const div = document.createElement('div');
+    div.className = 'r';
+    div.textContent = text;
+    if (color) div.style.background = color;   // native row color (CQ green, Tx yellow, ...)
+    el.appendChild(div);
+    while (el.childElementCount > 500) el.removeChild(el.firstChild);   // cap
+    if (atBottom) el.scrollTop = el.scrollHeight;                        // autoscroll
+  }
+
+  // Gate all live elements on the wsjtx.exe connection. Disconnected => show
+  // NO WSJT-X state (no cached/local values). Connected => values come only
+  // from incoming status/rx/decode messages.
+  function setConnected(on){
+    document.querySelector('.app').classList.toggle('offline', !on);
+    if(on){ $('bandAct').innerHTML=''; $('rxFreq').innerHTML=''; return; }
+    const nc = '<div class="r nc">— not connected —</div>';
+    $('bandAct').innerHTML = nc; $('rxFreq').innerHTML = nc;
+    $('meterFill').style.height = '0%';
+    $('progFill').style.width = '0%'; $('progTxt').textContent = '';
+    { const wf=$('wf'); if(wf&&wf.getContext) wf.getContext('2d').clearRect(0,0,wf.width,wf.height); }
+    WF.buf=null; WF.meta=null; WF.last=null; WF.stamps=[];   // drop waterfall history so nothing stale remains
+    $('txStatus').textContent = '—'; $('txStatus').style.background = '';
+    $('dial').textContent = '—';
+    $('dxCall').value=''; $('dxCall').style.background=''; $('dxGrid').value=''; $('lastTx').textContent='';
+    $('txDf').value=''; $('rxDf').value='';
+    $('txEven').checked=false; $('holdTx').checked=false; $('autoSeq').checked=false; $('cqResp').value='';
+    $('fTol').value=''; $('report').value=''; $('trPeriod').value=''; $('submode').value='';
+    ['cqOnly','bpChk','menusChk','wfBars','wfFreq','wfFlatten','wfRef'].forEach(id=>{const e=$(id); if(e)e.checked=false;});
+    $('btnDecode').classList.remove('on-cyan'); $('btnTune').classList.remove('on-red');
+    atuTuneCap=atuTunerCap=atuOn=atuTuning=false;
+    $('btnAtu').disabled=true; $('btnAtu').classList.remove('on-red','on-green');
+    $('modeH').classList.remove('act');
+    document.querySelectorAll('.modes button[data-mode]').forEach(b=>b.classList.remove('act'));
+    $('az').textContent=''; $('modeCell').textContent=''; $('nDec').textContent=''; $('wdCell').textContent='';
+    $('pwrSwr').textContent=''; $('pwrSwr').hidden=true; $('pwrSwr').style.background=''; $('pwrSwr').style.color='';
+    $('nb').value=''; $('pwr').value='';
+    ['wfBpp','wfStart','wfNavg','wfGain','wfZero','wfGain2d','wfZero2d'].forEach(id=>{const e=$(id); if(e)e.value='';});
+    document.querySelectorAll('.bandrow button').forEach(b=>b.classList.remove('act'));
+  }
+
+  // Decode panes are populated live by wsjtx.exe (empty until connected).
+
+  // ---- band buttons ----
+  // Do NOT hard-code bands: the native UI builds this row from the operator's
+  // frequency list, so the set follows settings (VHF/UHF bands may be hidden)
+  // and the View>VHF/UHF toggle switches the row. wsjtx.exe publishes exactly the
+  // buttons it currently shows in the status "bands" field (name/label/row/col/
+  // active); we render those, and a click drives the matching native button -
+  // which QSYs to the current mode's frequency for that band, as on the desktop.
+  function renderBands(list){
+    if(!Array.isArray(list)) return;
+    const rows={};
+    list.forEach(b=>{ (rows[b.row]=rows[b.row]||[]).push(b); });
+    $('bandsRow').innerHTML = Object.keys(rows).sort((a,b)=>a-b).map(r=>
+      '<div class="bandrow">'+rows[r].sort((a,b)=>a.col-b.col).map(b=>
+        `<button data-name="${b.name}"${b.active?' class="act"':''}>${b.label}</button>`).join('')+'</div>'
+    ).join('');
+    $('bandsRow').querySelectorAll('button').forEach(b=> b.onclick=()=>drive(b.dataset.name));
+  }
+
+  // ---- tabs ----
+  document.querySelectorAll('.tabs .t').forEach(t=>t.onclick=()=>{
+    document.querySelectorAll('.tabs .t').forEach(x=>x.classList.toggle('act',x===t));
+    document.querySelectorAll('.tabc').forEach(c=>c.hidden = c.dataset.tab!==t.dataset.tab);
+  });
+
+  // ---- live UTC clock ----
+  function tick(){
+    const d = new Date();
+    const mo = d.toLocaleString('en',{month:'short',timeZone:'UTC'});
+    const p = n=>String(n).padStart(2,'0');
+    $('clock').textContent =
+      `${d.getUTCFullYear()} ${mo} ${p(d.getUTCDate())}  ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
+    requestAnimationFrame(()=>setTimeout(tick,250));
+  }
+  tick();
+
+  // ---- waterfall: real frames streamed from wsjtx.exe (see the 'wf' handler) ----
+
+  // ---- reply by double-click (thin UI: relay the click, WSJT-X does the work) ----
+  // Send the clicked decode line, its pane (0=Band Activity, 1=Rx Frequency)
+  // and the modifier keys; WSJT-X runs its native double-click path.
+  ['bandAct','rxFreq'].forEach(id=>{
+    $(id).addEventListener('dblclick', e=>{
+      const row = e.target.closest('.r');
+      if(!row || row.classList.contains('nc')) return;
+      if(!(ws && ws.readyState===1)) return;
+      e.preventDefault();
+      const mods = (e.shiftKey?2:0)|(e.ctrlKey?4:0)|(e.altKey?8:0);
+      ws.send(JSON.stringify({cmd:'double_click', text:row.textContent, window:id==='rxFreq'?1:0, modifiers:mods}));
+    });
+  });
+
+  // ---- control buttons (drive: click the native button via the bridge) ----
+  function drive(name){ if(ws && ws.readyState===1) ws.send(JSON.stringify({cmd:'click', name})); }
+  function setText(name, value){ if(ws && ws.readyState===1) ws.send(JSON.stringify({cmd:'set_text', name, value})); }
+  function setValue(name, value){ if(ws && ws.readyState===1) ws.send(JSON.stringify({cmd:'set_value', name, value:Number(value)})); }
+  // Bidirectional sync: after a LOCAL edit, briefly suppress that field's echo so a drag
+  // doesn't fight itself. Once the short window passes, the remote always reflects the
+  // latest native value again - so native->remote keeps working even after the operator
+  // has adjusted a control (unlike a focus guard, which blocked it until blur).
+  const held = {};
+  function hold(field){ held[field] = Date.now() + 700; }
+  function fresh(field){ return !(held[field] > Date.now()); }
+  // reflect a value into a <select>, adding the option if the native value isn't listed
+  function setSelect(id, field, value){ const s=$(id); if(!s||!fresh(field)) return;
+    if(![...s.options].some(o=>o.value===value)){ const o=document.createElement('option'); o.text=value; o.value=value; s.add(o); }
+    s.value=value; }
+  $('btnMonitor').onclick  = ()=> drive('monitorButton');
+  $('btnErase').onclick    = ()=> drive('EraseButton');
+  $('btnEnableTx').onclick = ()=> drive('autoButton');
+  $('btnHaltTx').onclick   = ()=> drive('stopTxButton');
+  $('btnR2T').onclick      = ()=> drive('pbR2T');   // ▲ set Tx frequency to Rx
+  $('btnT2R').onclick      = ()=> drive('pbT2R');   // ▼ set Rx frequency to Tx
+  $('txEven').onchange     = ()=> drive('txFirstCheckBox');  // Tx even/1st
+  $('holdTx').onchange     = ()=> drive('cbHoldTxFreq');     // Hold Tx Freq
+  $('autoSeq').onchange    = ()=> drive('cbAutoSeq');        // Auto Seq
+  $('cqResp').onchange     = (e)=>{ hold('cq_respond'); setText('respondComboBox', e.target.value); };  // CQ auto-respond selector
+  $('btnLogQso').onclick   = ()=> drive('logQSOButton');   // opens the native Log QSO dialog
+
+  // ---- Log QSO dialog accept/cancel (drives the native dialog) ----
+  $('qsoOk').onclick = ()=>{ if(ws && ws.readyState===1) ws.send(JSON.stringify({cmd:'qso_accept',
+    fields:{call:$('qCall').value, grid:$('qGrid').value, mode:$('qMode').value, band:$('qBand').value,
+      sent:$('qSent').value, rcvd:$('qRcvd').value, start:$('qStart').value, end:$('qEnd').value,
+      name:$('qName').value, comments:$('qComments').value}})); };
+  $('qsoCancel').onclick = ()=>{ if(ws && ws.readyState===1) ws.send(JSON.stringify({cmd:'qso_cancel'})); };
+
+  // ---- Tx message panel (Generate Std Msgs) ----
+  $('btnGenMsgs').onclick = ()=> drive('genStdMsgsPushButton');
+  for(let n=1;n<=6;n++){
+    $('txb'+n).onclick = ()=> drive('txb'+n);                     // "Tx N" = send that message now
+    $('txn'+n).onchange = ()=> drive('txrb'+n);                   // "Next" radio -> select next message
+    $('txm'+n).onchange = (e)=>{ hold('tx_msg_'+n); setText('tx'+n, e.target.value); };  // edited message text -> native
+  }
+
+  // ---- control-button row ----
+  $('cqOnly').onchange   = ()=> drive('cbCQonly');
+  $('bpChk').onchange    = ()=> drive('cbBypass');
+  $('menusChk').onchange = ()=> drive('cbMenus');
+  $('btnStop').onclick   = ()=> drive('stopButton');
+  $('btnClrAvg').onclick = ()=> drive('ClrAvgButton');
+  $('btnDecode').onclick = ()=> drive('DecodeButton');
+  $('btnTune').onclick   = ()=> drive('tuneButton');
+  // ATU: left-click toggles the tuner; right-click starts a tune cycle. Routes to the same
+  // hidden native command buttons (tunerButton / atuTuneButton) as the desktop UI.
+  { const b=$('btnAtu');
+    b.addEventListener('click',       ()=>{ if(!b.disabled) drive('tunerButton'); });       // left: toggle
+    b.addEventListener('contextmenu', e=>{ e.preventDefault(); if(!b.disabled) drive('atuTuneButton'); }); // right: tune
+  }
+
+  // ---- mode quick-buttons (left column) ----
+  $('modeH').onclick    = ()=> drive('houndButton');
+  $('modeFT8').onclick  = ()=> drive('ft8Button');
+  $('modeFT4').onclick  = ()=> drive('ft4Button');
+  $('modeFT2').onclick  = ()=> drive('ft2Button');
+  $('modeMSK').onclick  = ()=> drive('msk144Button');
+  $('modeQ65').onclick  = ()=> drive('q65Button');
+  $('modeJT65').onclick = ()=> drive('jt65Button');
+  $('modeEcho').onclick = ()=> drive('echoButton');
+
+  // ---- left column: band combo, NB, DX buttons, Pwr ----
+  ['160m','80m','60m','40m','30m','20m','17m','15m','12m','10m','6m','2m','70cm'].forEach(b=>{
+    const o=document.createElement('option'); o.text=b; o.value=b; $('bandSel').add(o); });
+  $('bandSel').onchange  = (e)=>{ hold('band'); setText('bandComboBox', e.target.value); };
+  $('nb').onchange       = (e)=>{ hold('nb'); setValue('sbNB', e.target.value); };
+  $('btnLookup').onclick = ()=> drive('lookupButton');
+  $('btnAdd').onclick    = ()=> drive('addButton');
+  $('btnIgnore').onclick = ()=> drive('ignoreButton');
+  $('pwr').oninput       = (e)=>{ hold('pwr'); setValue('outAttenuation', 450 - Number(e.target.value)); };  // slider = power -> attenuation
+
+  // ---- Wide Graph control bar ----
+  $('wfBars').onchange    = ()=> drive('cbBars');
+  $('wfFreq').onchange    = ()=> drive('cbFreq');
+  $('wfFlatten').onchange = ()=> drive('cbFlatten');
+  $('wfRef').onchange     = ()=> drive('cbRef');
+  $('wfAdjust').onclick   = ()=> drive('adjust_palette_push_button');
+  $('wfBpp').onchange     = (e)=>{ hold('wf_bpp'); setValue('bppSpinBox', e.target.value); };
+  $('wfStart').onchange   = (e)=>{ hold('wf_start'); setValue('fStartSpinBox', e.target.value); };
+  $('wfNavg').onchange    = (e)=>{ hold('wf_navg'); setValue('waterfallAvgSpinBox', e.target.value); };
+  $('wfPalette').onchange = (e)=>{ hold('wf_palette'); setText('paletteComboBox', e.target.value); };
+  $('wfAvgMode').onchange = (e)=>{ hold('wf_avgmode'); setText('spec2dComboBox', e.target.value); };
+  $('wfGain').oninput     = (e)=>{ hold('wf_gain'); setValue('gainSlider', e.target.value); };
+  $('wfZero').oninput     = (e)=>{ hold('wf_zero'); setValue('zeroSlider', e.target.value); };
+  $('wfGain2d').oninput   = (e)=>{ hold('wf_gain2d'); setValue('gain2dSlider', e.target.value); };
+  $('wfZero2d').oninput   = (e)=>{ hold('wf_zero2d'); setValue('zero2dSlider', e.target.value); };
+  $('wfControls').onchange = ()=>{ drive('cbControls'); const cc=document.querySelector('.wf-ctrls'); if(cc) cc.hidden=!$('wfControls').checked; };
+
+  // ---- waterfall Rx/Tx frequency selection: left-click = Rx, right-click = Tx ----
+  let wfBw = 0.012;   // Rx bandwidth as a fraction of the waterfall (updated per frame)
+  (function(){
+    const wfc = $('wf'); if(!wfc) return;
+    wfc.style.cursor = 'crosshair';
+    wfc.addEventListener('contextmenu', e=>e.preventDefault());   // allow right-click
+    wfc.addEventListener('mousedown', e=>{
+      if(e.button!==0 && e.button!==2) return;
+      if(!(ws && ws.readyState===1)) return;
+      e.preventDefault();
+      const r = wfc.getBoundingClientRect();
+      ws.send(JSON.stringify({cmd:'wf_click', x:(e.clientX-r.left)/r.width, y:(e.clientY-r.top)/r.height, button:e.button}));
+    });
+    // white selection cursor following the mouse (like WSJT-X's "Bars")
+    const cur = document.getElementById('wfCur');
+    wfc.addEventListener('mousemove', e=>{ if(cur){ const r=wfc.getBoundingClientRect(); cur.style.left=(e.clientX-r.left)+'px'; cur.style.width=Math.max(2,wfBw*r.width)+'px'; cur.style.display='block'; } });
+    wfc.addEventListener('mouseleave', ()=>{ if(cur) cur.style.display='none'; });
+  })();
+
+  // ---- waterfall renderer (Option 3): render spectrum DATA client-side at full
+  // resolution (no JPEG, no rescale). The host streams one int16 dB*10 value per plot
+  // column ('spec') plus the 256-colour palette ('pal'); we colour + scroll it here. ----
+  let wfPal = (()=>{ const p=new Uint8Array(768); for(let i=0;i<256;i++){ p[i*3]=p[i*3+1]=p[i*3+2]=i; } return p; })();
+  const WF = { buf:null, bctx:null, row:null, w:0, n:0, meta:null, last:null, stamps:[] };
+  const AXIS_H=22, HIST=320, WF_H=420;    // scale-strip height, waterfall history depth, total canvas height
+  function wfDecode(b64){ const s=atob(b64), n=s.length>>1, a=new Int16Array(n);
+    for(let i=0;i<n;i++){ let v=s.charCodeAt(i*2)|(s.charCodeAt(i*2+1)<<8); if(v>=32768)v-=65536; a[i]=v; } return a; }
+  function wfOnSpec(m){
+    const n=m.n, sep=m.sep||0;
+    const a = sep ? null : wfDecode(m.d);                    // separator lines carry no spectrum data
+    if(m.bw!=null && m.span>0) wfBw = m.bw/m.span;           // Rx bandwidth fraction for the cursor box
+    if(!WF.buf || WF.w!==n){ WF.buf=document.createElement('canvas'); WF.buf.width=n; WF.buf.height=HIST; WF.w=n;
+      WF.bctx=WF.buf.getContext('2d'); WF.bctx.fillStyle='#000'; WF.bctx.fillRect(0,0,n,HIST); WF.row=WF.bctx.createImageData(n,1); }
+    if(m.scroll){                                            // new line -> colour + scroll (newest on top)
+      const d=WF.row.data;
+      if(sep){                                               // solid separator row: green=time-slot marker, red=Tx
+        const r=sep===2?255:0, gg=sep===2?0:255;
+        for(let i=0;i<n;i++){ d[i*4]=r; d[i*4+1]=gg; d[i*4+2]=0; d[i*4+3]=255; }
+      } else {
+        const fac=Math.sqrt((m.bpp*m.navg)/15.0), gain=fac*Math.pow(10,0.015*m.pg);
+        for(let i=0;i<n;i++){ let y1=Math.round(10*gain*(a[i]/10)+m.pz); if(y1<0)y1=0; else if(y1>254)y1=254;
+          const p=y1*3; d[i*4]=wfPal[p]; d[i*4+1]=wfPal[p+1]; d[i*4+2]=wfPal[p+2]; d[i*4+3]=255; }
+      }
+      WF.bctx.drawImage(WF.buf,0,1); WF.bctx.putImageData(WF.row,0,0);
+      WF.stamps.forEach(s=>s.y++); WF.stamps=WF.stamps.filter(s=>s.y<HIST);   // scroll time stamps with the waterfall
+      if(m.ts) WF.stamps.push({text:m.ts, y:0, left:m.tsleft!==false});
+    }
+    WF.n=n; WF.meta=m; if(!sep) WF.last=a; wfRender();       // keep the previous 2D curve on separator lines
+  }
+  function wfRender(){
+    // Native Wide Graph (CPlotter::paintEvent + DrawOverlay): frequency scale on top,
+    // waterfall in the middle, and at the bottom the 2D spectrum over a darkBlue->black
+    // gradient with a dotted grid; "Current" curve in green. Divisions follow fSpan.
+    const c=$('wf'); if(!c||!WF.meta) return;
+    const dpr=window.devicePixelRatio||1, cssW=(c.parentElement.clientWidth)||900, cssH=WF_H;
+    if(c.width!==Math.round(cssW*dpr)||c.height!==Math.round(cssH*dpr)){ c.width=Math.round(cssW*dpr); c.height=Math.round(cssH*dpr); }
+    c.style.height=cssH+'px';
+    const g=c.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,cssW,cssH);
+    const m=WF.meta, n=WF.n, span=n*m.hz||1, f0=m.f0, fEnd=f0+span, xOf=f=>(f-f0)/span*cssW;
+    const pct=(m.pct>0&&m.pct<90)?m.pct:30;
+    const specH=Math.round((cssH-AXIS_H)*pct/100);          // 2D spectrum region (bottom)
+    const wfTop=AXIS_H, wfH=cssH-AXIS_H-specH, specTop=AXIS_H+wfH;
+    // frequency per division, same tiers as native DrawOverlay
+    let fpd=10; if(span>100)fpd=20; if(span>250)fpd=50; if(span>500)fpd=100; if(span>1000)fpd=200; if(span>2500)fpd=500;
+    const f1=Math.ceil(f0/fpd)*fpd;
+    // --- frequency scale: white strip, black major ticks+labels and minor ticks ---
+    g.fillStyle='#fff'; g.fillRect(0,0,cssW,AXIS_H);
+    g.fillStyle='#000'; g.font='10px "Segoe UI",sans-serif'; g.textBaseline='bottom';
+    for(let f=Math.ceil(f0/(fpd/2))*(fpd/2); f<=fEnd; f+=fpd/2){ g.fillRect(xOf(f),AXIS_H-4,1,4); }       // minor ticks
+    for(let f=f1; f<=fEnd; f+=fpd){ const x=xOf(f); g.fillRect(x,AXIS_H-8,1,8); g.fillText(String(f),x+2,AXIS_H-1); }
+    // --- waterfall (crisp nearest-neighbour scale of the n-wide history) ---
+    g.imageSmoothingEnabled=false; if(WF.buf) g.drawImage(WF.buf,0,0,n,HIST,0,wfTop,cssW,wfH);
+    // --- waterfall time stamps (scroll with the waterfall, like native) ---
+    if(WF.stamps.length){ g.fillStyle='#fff'; g.font='10px "Segoe UI",sans-serif'; g.textBaseline='top';
+      for(const s of WF.stamps){ const y=wfTop+s.y/HIST*wfH; if(y<wfTop||y>specTop-12) continue; const tw=g.measureText(s.text).width; g.fillText(s.text, s.left? 5 : cssW-tw-5, y); } }
+    // --- 2D spectrum: darkBlue->black gradient + dotted grid + green "Current" curve ---
+    const grad=g.createLinearGradient(0,specTop,0,specTop+specH); grad.addColorStop(0,'#000080'); grad.addColorStop(1,'#000');
+    g.fillStyle=grad; g.fillRect(0,specTop,cssW,specH);
+    g.strokeStyle='rgba(255,255,255,0.45)'; g.lineWidth=1; g.setLineDash([1,3]);
+    for(let f=f1; f<=fEnd; f+=fpd){ const x=xOf(f); g.beginPath(); g.moveTo(x,specTop); g.lineTo(x,specTop+specH); g.stroke(); }
+    for(let i=1;i<7;i++){ const y=specTop+i*specH/7; g.beginPath(); g.moveTo(0,y); g.lineTo(cssW,y); g.stroke(); }
+    g.setLineDash([]);
+    if(WF.last){ const gain2d=Math.pow(10,0.02*m.pg2); g.strokeStyle='#00ff00'; g.lineWidth=1; g.beginPath();
+      for(let i=0;i<n;i++){ let y2=gain2d*(WF.last[i]/10)+m.pz2; if(m.flat===0)y2+=15; const x=i/n*cssW, y=specTop+(0.9*specH-y2*specH/70);
+        if(i===0)g.moveTo(x,y); else g.lineTo(x,y); } g.stroke(); }
+    // --- Rx/Tx markers (native DrawOverlay): goal-post brackets on the scale, width =
+    //     signal bandwidth (bw). Tx = red bracket at the top, Rx = green bracket at the
+    //     bottom. Plus full-height bars across the plot when "Bars" is enabled. ---
+    const barsOn = !!($('wfBars') && $('wfBars').checked);
+    const post = (hz, bracketCol, barCol, top) => {
+      if(hz==null) return;
+      const x1=xOf(hz), x2=xOf(hz+(m.bw||0)), arm=5;
+      const yBar = top ? 3 : AXIS_H-3, ya = top ? yBar : yBar-arm, yb = top ? yBar+arm : yBar;
+      g.strokeStyle=bracketCol; g.lineWidth=1; g.beginPath();
+      g.moveTo(x1,ya); g.lineTo(x1,yb); g.moveTo(x1,yBar); g.lineTo(x2,yBar); g.moveTo(x2,ya); g.lineTo(x2,yb); g.stroke();
+      if(barsOn){ g.strokeStyle=barCol; g.beginPath(); g.moveTo(x1,AXIS_H); g.lineTo(x1,cssH); g.moveTo(x2,AXIS_H); g.lineTo(x2,cssH); g.stroke(); }
+    };
+    post(m.tx, '#ff0000', '#ff0000', true);    // Tx red bracket (top of scale)
+    post(m.rx, '#0f9969', '#00ff00', false);   // Rx green bracket (bottom of scale)
+  }
+
+  // ---- live telemetry from wsjtx.exe (meter + progress + tx status) ----
+  const host = $('host');
+  host.value = (location.hostname || '127.0.0.1') + ':2240';
+  function connect(){
+    clearTimeout(retry);
+    try{ ws = new WebSocket('ws://'+host.value); }catch(e){ return schedule(); }
+    ws.onopen = ()=>{ $('dot').classList.add('up'); $('connTxt').textContent='connected'; setConnected(true); };
+    ws.onclose = ()=>{ $('dot').classList.remove('up'); $('connTxt').textContent='disconnected — retrying'; setConnected(false); schedule(); };
+    ws.onerror = ()=> ws.close();
+    ws.onmessage = ev=>{
+      let m; try{ m=JSON.parse(ev.data); }catch(e){ return; }
+      if(m.t==='status'){
+        if(m.bands!=null) renderBands(m.bands);   // native band-button set (reflects settings)
+        if(m.dial_hz!=null) $('dial').textContent = fmtDial(m.dial_hz);
+        if(m.dx_call!=null){ $('dxCall').value = m.dx_call; $('dxCall').style.background = m.dx_call ? '#ffdb00' : ''; }  // native: DX Call yellow when set
+        if(m.dx_grid!=null)  $('dxGrid').value = m.dx_grid;
+        if(m.tx_df!=null)    $('txDf').value = m.tx_df;   // Tx audio offset (Hz)
+        if(m.rx_df!=null)    $('rxDf').value = m.rx_df;   // Rx audio offset (Hz)
+        if(m.last_tx!=null)  $('lastTx').textContent = m.last_tx;   // native last_tx_label verbatim
+        if(m.progress!=null){ $('progFill').style.width = m.progress+'%'; $('progTxt').textContent = m.progress+'%'; }
+        if(m.pwr_swr!=null) $('pwrSwr').textContent = m.pwr_swr;             // PWR/SWR/ALC box (native band_hopping_label)
+        if(m.pwr_swr_shown!=null) $('pwrSwr').hidden = !m.pwr_swr_shown;     // only when "PWR and SWR" is enabled
+        if(m.pwr_swr_color!=null){ const c=m.pwr_swr_color; $('pwrSwr').style.background=c||''; $('pwrSwr').style.color=c==='#ff0000'?'#fff':(c?'#000':''); }  // native yellow/red on high SWR/ALC
+        if(m.rx_db!=null)    $('meterFill').style.height = Math.max(0,Math.min(100, m.rx_db/90*100))+'%';
+        if(m.tx_status!=null){                                       // native tx_status_label verbatim
+          const s = m.tx_status, t = s.toLowerCase(), tx = /transmit|^tx[: ]/.test(t);  // "Transmitting" or "Tx: <msg>"
+          $('txStatus').textContent = s;
+          $('txStatus').style.background = tx?'#ffff33':t.includes('decod')?'#cfe8ff':'#00ff00';   // native: Tx yellow, Rx green
+          $('progFill').style.background = tx ? '#ff0000' : '#0f7b0f';    // native: TX #ff0000, RX #0f7b0f
+        }
+        if(m.tx_enabled!=null){                                      // Enable Tx on = red (as in WSJT-X)
+          const b=$('btnEnableTx');
+          b.classList.toggle('on-red', m.tx_enabled);
+          b.classList.toggle('off-red', !m.tx_enabled);
+        }
+        if(m.monitoring!=null) $('btnMonitor').classList.toggle('on-green', m.monitoring);
+        for(let n=1;n<=6;n++){                                       // Generate Std Msgs: 6 Tx slots
+          if(m['tx_msg_'+n]!=null){ const el=$('txm'+n); if(el && fresh('tx_msg_'+n)) el.value=m['tx_msg_'+n]; }
+        }
+        if(m.tx_next!=null){ const r=$('txn'+m.tx_next); if(r) r.checked=true; }  // which message is sent next
+        if(m.tx_even!=null)   $('txEven').checked = m.tx_even;      // Tx even/1st
+        if(m.hold_tx!=null)   $('holdTx').checked = m.hold_tx;      // Hold Tx Freq
+        if(m.auto_seq!=null)  $('autoSeq').checked = m.auto_seq;    // Auto Seq
+        if(m.cq_respond!=null && fresh('cq_respond')) $('cqResp').value = m.cq_respond;    // CQ auto-respond selector
+        if(m.f_tol!=null)     $('fTol').value = m.f_tol;           // F Tol (Hz)
+        if(m.report!=null)    $('report').value = m.report;        // Report (dB)
+        if(m.tr_period!=null) $('trPeriod').value = m.tr_period;   // T/R (s)
+        if(m.submode!=null)   $('submode').value = m.submode;      // Submode letter
+        // Rows follow the native widget visibility (F Tol / T/R / Submode hidden for FT8)
+        if(m.f_tol_shown!=null)   $('fTolWrap').hidden = !m.f_tol_shown;
+        if(m.tr_shown!=null)      $('trRow').hidden = !m.tr_shown;
+        if(m.submode_shown!=null) $('submodeRow').hidden = !m.submode_shown;
+        // --- control-button row ---
+        if(m.cq_only!=null)  $('cqOnly').checked = m.cq_only;
+        if(m.bp!=null)       $('bpChk').checked = m.bp;
+        if(m.menus!=null)    $('menusChk').checked = m.menus;
+        if(m.decoding!=null) $('btnDecode').classList.toggle('on-cyan', m.decoding);
+        if(m.tuning!=null){ const b=$('btnTune'); b.classList.toggle('on-red', m.tuning); b.classList.toggle('off-red', !m.tuning); }
+        // --- antenna tuner (single ATU button: enabled per rig support; red while
+        //     tuning, green when the tuner is on, default otherwise) ---
+        { let ch=false;
+          if(m.atu_tune_enabled!=null)     { atuTuneCap  = m.atu_tune_enabled;     ch=true; }
+          if(m.tuner_switch_enabled!=null) { atuTunerCap = m.tuner_switch_enabled; ch=true; }
+          if(m.tuner_on!=null)             { atuOn       = m.tuner_on;             ch=true; }
+          if(m.atu_tuning!=null)           { atuTuning   = m.atu_tuning;           ch=true; }
+          if(ch) updateAtu(); }
+        // --- left column: mode / band / NB / Pwr ---
+        if(m.hound!=null)  $('modeH').classList.toggle('act', m.hound);
+        if(m.mode!=null){  $('modeCell').textContent = m.mode;
+          document.querySelectorAll('.modes button[data-mode]').forEach(b=> b.classList.toggle('act', b.dataset.mode===m.mode)); }
+        if(m.band!=null)   setSelect('bandSel', 'band', m.band);
+        if(m.nb!=null  && fresh('nb'))  $('nb').value = m.nb;
+        if(m.pwr!=null && fresh('pwr')) $('pwr').value = 450 - m.pwr;  // show power (max att 450 - attenuation)
+        // --- DX + status bar ---
+        if(m.az!=null)       $('az').textContent = m.az;
+        if(m.ndecodes!=null) $('nDec').textContent = m.ndecodes;
+        if(m.watchdog!=null) $('wdCell').textContent = m.watchdog;
+        // --- Wide Graph control bar ---
+        if(m.wf_bars!=null)    $('wfBars').checked = m.wf_bars;
+        if(m.wf_freq!=null)    $('wfFreq').checked = m.wf_freq;
+        if(m.wf_flatten!=null) $('wfFlatten').checked = m.wf_flatten;
+        if(m.wf_ref!=null)     $('wfRef').checked = m.wf_ref;
+        if(m.wf_controls!=null){ $('wfControls').checked = m.wf_controls; const cc=document.querySelector('.wf-ctrls'); if(cc) cc.hidden = !m.wf_controls; }
+        if(m.wf_bpp!=null   && fresh('wf_bpp'))   $('wfBpp').value = m.wf_bpp;
+        if(m.wf_start!=null && fresh('wf_start')) $('wfStart').value = m.wf_start;
+        if(m.wf_navg!=null  && fresh('wf_navg'))  $('wfNavg').value = m.wf_navg;
+        if(m.wf_palette!=null) setSelect('wfPalette', 'wf_palette', m.wf_palette);
+        if(m.wf_avgmode!=null) setSelect('wfAvgMode', 'wf_avgmode', m.wf_avgmode);
+        if(m.wf_gain!=null   && fresh('wf_gain'))   $('wfGain').value = m.wf_gain;
+        if(m.wf_zero!=null   && fresh('wf_zero'))   $('wfZero').value = m.wf_zero;
+        if(m.wf_gain2d!=null && fresh('wf_gain2d')) $('wfGain2d').value = m.wf_gain2d;
+        if(m.wf_zero2d!=null && fresh('wf_zero2d')) $('wfZero2d').value = m.wf_zero2d;
+        return;
+      }
+      if(m.t==='decode'){ appendDecode(m.window===1?'rxFreq':'bandAct', m.text, m.color); return; }
+      if(m.t==='clear'){
+        if(m.window===1) $('rxFreq').innerHTML='';
+        else if(m.window===0) $('bandAct').innerHTML='';
+        else { $('bandAct').innerHTML=''; $('rxFreq').innerHTML=''; }
+        return;
+      }
+      if(m.t==='pal'){ const s=atob(m.rgb), p=new Uint8Array(768); for(let i=0;i<768 && i<s.length;i++) p[i]=s.charCodeAt(i); wfPal=p; return; }
+      if(m.t==='spec'){ wfOnSpec(m); return; }   // one line of spectrum data, rendered client-side
+      if(m.t==='qso'){          // native Log QSO dialog opened/closed
+        const md=$('qsoModal');
+        if(m.open){
+          const f=m.fields||{};
+          $('qCall').value=f.call||''; $('qGrid').value=f.grid||'';
+          $('qStart').value=f.start||''; $('qEnd').value=f.end||'';
+          $('qMode').value=f.mode||''; $('qBand').value=f.band||'';
+          $('qSent').value=f.sent||''; $('qRcvd').value=f.rcvd||'';
+          $('qName').value=f.name||''; $('qComments').value=f.comments||'';
+          md.hidden=false;
+        } else md.hidden=true;
+        return;
+      }
+    };
+  }
+  function schedule(){ clearTimeout(retry); retry=setTimeout(connect,1500); }
+  host.addEventListener('change', ()=>{ if(ws) ws.close(); connect(); });
+  setConnected(false);   // start disconnected: no fabricated state
+  connect();
+</script>
+</body>
+</html>

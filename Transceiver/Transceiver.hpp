@@ -139,6 +139,12 @@ public:
     unsigned int swr () const {return swr_;}
     QString jtmode () const {return jtmode_;}  //w3sz tci
     bool fastmode () const {return fastmode_;}  //w3sz tci
+#if defined (FEATURE_AUTO_ATU)
+    bool tuner () const {return tuner_;}                                   // antenna tuner ON/OFF (dynamic)
+    bool atu_tuning () const {return atu_tuning_;}                         // antenna-tuner tune cycle in progress (dynamic)
+    bool atu_tune_capable () const {return atu_tune_capable_;}             // rig supports RIG_OP_TUNE (static)
+    bool tuner_switch_capable () const {return tuner_switch_capable_;}     // rig supports RIG_FUNC_TUNER get+set (static)
+#endif
 
     void online (bool state) {online_ = state;}
     void frequency (Frequency f) {rx_frequency_ = f;}
@@ -168,6 +174,12 @@ public:
     void swr (unsigned int mswr) {swr_ = mswr;}
     void jtmode(QString jtmode) {jtmode_ = jtmode;}  //w3sz tci
     void fastmode(bool fastmode) {fastmode_ = fastmode;}  //w3sz tci
+#if defined (FEATURE_AUTO_ATU)
+    void tuner (bool state) {tuner_ = state;}
+    void atu_tuning (bool state) {atu_tuning_ = state;}
+    void atu_tune_capable (bool state) {atu_tune_capable_ = state;}
+    void tuner_switch_capable (bool state) {tuner_switch_capable_ = state;}
+#endif
 
   private:
     bool online_;
@@ -198,6 +210,12 @@ public:
     unsigned int swr_;
     QString jtmode_;  //w3sz tci
     bool fastmode_;  //w3sz tci
+#if defined (FEATURE_AUTO_ATU)
+    bool tuner_ {false};                  // antenna tuner ON/OFF (dynamic)
+    bool atu_tuning_ {false};             // antenna-tuner tune cycle in progress (dynamic)
+    bool atu_tune_capable_ {false};       // rig supports RIG_OP_TUNE (static)
+    bool tuner_switch_capable_ {false};   // rig supports RIG_FUNC_TUNER get+set (static)
+#endif
 
     // Don't forget to update the debug print and != operator if you
     // add more members here

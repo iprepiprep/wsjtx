@@ -86,6 +86,10 @@
 #include "models/StationList.hpp"
 #include "validators/LiveFrequencyValidator.hpp"
 #include "Network/MessageClient.hpp"
+#if defined (FEATURE_REMOTE_WEB_UI)
+#include "remote/WebUI/RemoteProto.hpp"
+#include "remote/WebUI/RemoteBridge.hpp"
+#endif
 #include "Network/FoxVerifier.hpp"
 #include "Network/wsprnet.h"
 #include "signalmeter.h"
@@ -713,6 +717,26 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
   connect (m_messageClient, &MessageClient::switch_configuration, m_multi_settings, &MultiSettings::select_configuration);
   connect (m_messageClient, &MessageClient::configure, this, &MainWindow::remote_configure);
 
+#if defined (FEATURE_REMOTE_WEB_UI)
+  // Remote browser UI (remote/doc/SAD.md Part 1): an in-process
+  // WebSocket server, by default on port 2240. WSJTX_REMOTE_PORT
+  // overrides the port (used by the TX-watchdog test so it can run on
+  // a dedicated port, isolated from any browser auto-reconnecting to 2240).
+  int remotePort = qEnvironmentVariableIntValue ("WSJTX_REMOTE_PORT");
+  if (remotePort <= 0 || remotePort > 65535) remotePort = 2240;
+  m_remoteProto = new RemoteProto {static_cast<quint16> (remotePort), this};
+  connect (m_remoteProto, &RemoteProto::setDialFrequencyRequested,
+           this, &MainWindow::remoteSetDialFrequency);
+  connect (m_remoteProto, &RemoteProto::openWavRequested,
+           this, &MainWindow::remoteOpenWav);
+  connect (m_remoteProto, &RemoteProto::doubleClickRequested,
+           this, &MainWindow::remoteDoubleClick);
+  // Decodes, dial and QSO fields are mirrored by the meta-object bridge:
+  // it observes the panes' QTextDocument and the widgets directly, by
+  // objectName (QObject::findChild), with no per-call-site hooks.
+  m_remoteBridge = new RemoteBridge {this, m_remoteProto, this};
+#endif
+
   // Hook up WSPR band hopping
   connect (ui->band_hopping_schedule_push_button, &QPushButton::clicked
            , &m_WSPR_band_hopping, &WSPRBandHopping::show_dialog);
@@ -1030,6 +1054,43 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
 
   tuneButtonTimer.setSingleShot(true);
   connect(&tuneButtonTimer, &QTimer::timeout, this, &MainWindow::end_tuning);
+
+#if defined (FEATURE_AUTO_ATU)
+  // The ATU button, placed after Tune: left-click toggles the radio's antenna
+  // tuner on/off, right-click starts a tune cycle. Both go through two hidden
+  // command buttons (tunerButton / atuTuneButton), which the remote browser UI
+  // also finds by objectName and drives.
+  m_atuButton = new QPushButton {tr ("ATU"), ui->centralWidget};
+  m_atuButton->setObjectName ("atuButton");
+  m_atuButton->setEnabled (false);
+  m_atuButton->setMinimumSize (50, 0);
+  m_atuButton->setFocusPolicy (Qt::StrongFocus);
+  m_atuButton->setToolTip (tr ("<html><head/><body><p>Antenna tuner. <br>Left-click: enable/disable the tuner. "
+                               "<br>Right-click: start a tune cycle.</p></body></html>"));
+  m_atuButton->setAccessibleDescription (tr ("Antenna tuner: left-click toggles it, right-click to tune"));
+  ui->horizontalLayout_2->insertWidget (ui->horizontalLayout_2->indexOf (ui->tuneButton) + 1, m_atuButton);
+
+  m_atuTuneButton = new QPushButton {tr ("ATU tune"), ui->centralWidget};
+  m_atuTuneButton->setObjectName ("atuTuneButton");
+  m_atuTuneButton->setEnabled (false);
+  m_atuTuneButton->hide ();
+
+  m_tunerButton = new QPushButton {tr ("Tuner"), ui->centralWidget};
+  m_tunerButton->setObjectName ("tunerButton");
+  m_tunerButton->setCheckable (true);
+  m_tunerButton->setEnabled (false);
+  m_tunerButton->hide ();
+
+  connect (m_atuButton, &QPushButton::clicked, this, [this] {
+    if (m_tunerButton->isEnabled ()) m_tunerButton->click ();       // left: toggle tuner on/off
+  });
+  m_atuButton->setContextMenuPolicy (Qt::CustomContextMenu);
+  connect (m_atuButton, &QWidget::customContextMenuRequested, this, [this] {
+    if (m_atuTuneButton->isEnabled ()) m_atuTuneButton->click ();   // right: start a tune cycle
+  });
+  connect (m_atuTuneButton, &QPushButton::clicked, this, &MainWindow::atuTuneRequested);
+  connect (m_tunerButton, &QPushButton::clicked, this, &MainWindow::tunerToggled);
+#endif
 
   tuneATU_Timer.setSingleShot(true);
   connect(&tuneATU_Timer, &QTimer::timeout, this, &MainWindow::stopTuneATU);
@@ -4399,6 +4460,18 @@ void MainWindow::createStatusBar()                           //createStatusBar
 
   statusBar ()->addPermanentWidget (&watchdog_label);
   update_watchdog_label ();
+
+#if defined (FEATURE_REMOTE_WEB_UI)
+  // Expose status-bar widgets to the meta-object bridge so the remote UI can
+  // reflect them by objectName (they are created in code, not in the .ui).
+  tx_status_label.setObjectName ("tx_status_label");
+  mode_label.setObjectName ("mode_label");
+  ndecodes_label.setObjectName ("ndecodes_label");
+  last_tx_label.setObjectName ("last_tx_label");
+  watchdog_label.setObjectName ("watchdog_label");
+  progressBar.setObjectName ("progressBar");
+  band_hopping_label.setObjectName ("band_hopping_label");   // PWR/SWR box (reflected to the remote)
+#endif
 }
 
 void MainWindow::setup_status_bar (bool vhf)
@@ -8844,7 +8917,13 @@ void MainWindow::doubleClickOnCall(Qt::KeyboardModifiers modifiers)
   } else {
     cursor=ui->decodedTextBrowser2->textCursor();
   }
-  DecodedText message {cursor.block().text().trimmed().left(61).remove("TU; ")};
+  // Clicked line comes from the text cursor locally, or from the remote
+  // UI (reply-by-double-click) when m_remoteDblClickLine is set.
+  QString clickedLine = cursor.block().text();
+#if defined (FEATURE_REMOTE_WEB_UI)
+  if (!m_remoteDblClickLine.isEmpty()) clickedLine = m_remoteDblClickLine;
+#endif
+  DecodedText message {clickedLine.trimmed().left(61).remove("TU; ")};
   if(SpecOp::HOUND==m_specOp && (message.string().mid(4,2).contains("15") or message.string().mid(4,2).contains("45"))) return;  // ignore stations calling in the wrong time slot
 //  if(message.string().contains(";") && message.string().contains("<")) {
 //    QVector<qint32> Freq = {1840000,3573000,7074000,10136000,14074000,18100000,21074000,24915000,28074000,50313000,70154000,3575000,7047500,10140000,14080000,18104000,21140000,24919000,28180000,50318000};
@@ -8871,7 +8950,7 @@ void MainWindow::doubleClickOnCall(Qt::KeyboardModifiers modifiers)
   }
   if(SpecOp::FOX==m_specOp and m_decodedText2) {
     if(m_houndQueue.count()<10 and m_nSortedHounds>0) {
-      QString t=cursor.block().text();
+      QString t=clickedLine;
       selectHound(t, modifiers==(Qt::AltModifier));  // alt double-click gets put at top of queue
     }
     return;
@@ -8914,6 +8993,23 @@ void MainWindow::doubleClickOnCall(Qt::KeyboardModifiers modifiers)
     m_muted = false;
   }
 }
+
+#if defined (FEATURE_REMOTE_WEB_UI)
+void MainWindow::remoteDoubleClick (QString const& lineText, int window, quint8 modifiers)
+{
+  // Remote reply-by-double-click: feed WSJT-X the clicked decode line and run
+  // the exact same path as a local double-click. window 0 = Band Activity,
+  // 1 = Rx Frequency (mirrors doubleClickOnCall2 vs doubleClickOnCall). The
+  // clicked-line override is consumed inside doubleClickOnCall in place of
+  // the text cursor.
+  m_decodedText2 = (0 == window);
+  m_remoteDblClickLine = lineText;
+  Qt::KeyboardModifiers kbmod {modifiers << 24};   // same byte->Qt mapping as the UDP reply
+  doubleClickOnCall (kbmod);
+  m_remoteDblClickLine.clear ();
+  m_decodedText2 = false;
+}
+#endif
 
 void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifiers modifiers)
 {
@@ -12257,6 +12353,27 @@ void MainWindow::on_tuneButton_clicked (bool checked)
 }
 
 
+#if defined (FEATURE_AUTO_ATU)
+// Run the rig's built-in antenna-tuner tune cycle (Hamlib RIG_OP_TUNE). This is a
+// momentary pulse, distinct from the Tune button's carrier: transceiver_tune(true)
+// fires one RIG_OP_TUNE, and the immediate (false) re-arms the false->true edge so
+// the next press tunes again. Only enabled for rigs that advertise the capability.
+void MainWindow::atuTuneRequested ()
+{
+  Q_EMIT m_config.transceiver_tune (true);
+  Q_EMIT m_config.transceiver_tune (false);
+}
+
+// Enable/disable the rig's antenna tuner (Hamlib RIG_FUNC_TUNER). Skip when the
+// checked state is being synced from the rig in handle_transceiver_update, so a
+// status refresh doesn't echo back a redundant set command.
+void MainWindow::tunerToggled (bool checked)
+{
+  if (m_tunerSyncing) return;
+  Q_EMIT m_config.transceiver_set_tuner (checked);
+}
+#endif
+
 void MainWindow::end_tuning ()
 {
   tuneATU_Timer.stop ();        // stop tune watchdog when stopping Tune manually
@@ -12494,6 +12611,35 @@ void MainWindow::handle_transceiver_update (Transceiver::TransceiverState const&
       }
     }
   }
+
+#if defined (FEATURE_AUTO_ATU)
+  // Antenna-tuner controls. The two hidden buttons are the command sinks (and the
+  // remote drive targets): atuTuneButton = start a tune cycle, tunerButton = toggle
+  // on/off. Enable each per its capability; keep tunerButton's checked state synced to
+  // the rig so a toggle always sends the right value and the remote UI sees tuner_on.
+  m_atuTuneButton->setEnabled (s.online () && s.atu_tune_capable ());
+  m_tunerButton->setEnabled (s.online () && s.tuner_switch_capable ());
+  if (s.online () && s.tuner_switch_capable () && m_tunerButton->isChecked () != s.tuner ())
+    {
+      m_tunerSyncing = true;
+      m_tunerButton->setChecked (s.tuner ());
+      m_tunerSyncing = false;
+    }
+  // The visible "ATU" button: enabled when the rig supports either action;
+  // colour reflects state with tuning taking precedence (red while tuning, green when
+  // the tuner is on, default otherwise - matching the Monitor button's green).
+  bool const atu_available = s.online () && (s.atu_tune_capable () || s.tuner_switch_capable ());
+  m_atuButton->setEnabled (atu_available);
+  m_atuButton->setProperty ("atuTuning", s.atu_tuning ());  // read by the remote UI bridge
+  QString atu_style;
+  if (atu_available && s.atu_tuning ())
+    atu_style = "QPushButton{color:#ffffff;background-color:red;border-style:outset;"
+                "border-width:1px;border-radius:5px;border-color:black;min-width:5em;padding:3px;}";
+  else if (atu_available && s.tuner ())
+    atu_style = "QPushButton{color:#000000;background-color:#00ff00;border-style:outset;"
+                "border-width:1px;border-radius:5px;border-color:black;min-width:5em;padding:3px;}";
+  if (m_atuButton->styleSheet () != atu_style) m_atuButton->setStyleSheet (atu_style);
+#endif
 
   m_rigState = s;
   auto old_freqNominal = m_freqNominal;
@@ -13871,6 +14017,35 @@ void MainWindow::setRig (Frequency f)
     }
   }
 }
+
+#if defined (FEATURE_REMOTE_WEB_UI)
+void MainWindow::remoteSetDialFrequency (Frequency f)
+{
+  // Equivalent to a local band-button / band-combo change, so the rig
+  // QSYs and the desktop UI follows; then echo the confirmed dial to the
+  // browser(s).
+  if (!f) return;
+  m_bandEdited = true;
+  band_changed (f);
+  m_wideGraph->setRxBand (m_config.bands ()->find (f));
+}
+
+void MainWindow::remoteOpenWav (QString const& fname)
+{
+  // Remote "File -> Open": decode a local .wav through the normal disk-replay
+  // path (as on_actionOpen_triggered) so decodes flow to the panes and thus
+  // to remote clients. For testing without a rig.
+  if (fname.isEmpty () || !QFile::exists (fname)) return;
+  monitor (false);
+  m_path = fname;
+  auto const baseName = fname.mid (fname.lastIndexOf ('/') + 1);
+  tx_status_label.setStyleSheet ("QLabel{color: #000000; background-color: #99ffff}");
+  tx_status_label.setText (" " + baseName + " ");
+  m_diskData = true;
+  on_stopButton_clicked ();
+  read_wav_file (fname);
+}
+#endif
 
 void MainWindow::fastPick(int x0, int x1, int y)
 {

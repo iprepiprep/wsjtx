@@ -1,11 +1,11 @@
 # Software Architecture: WSJT-X remote operation
 
-> **Port status.** These documents were written for the WS fork (WSJT-X Improved 3.2.0), where the features below were first built. They are carried over here as the design for porting those features into this repository one step at a time. Nothing described here is implemented in this repository yet unless a section says so.
+> **Port status.** These documents were written for the WS fork (WSJT-X Improved 3.2.0), where the features below were first built. They are carried over here as the design for porting those features into this repository one step at a time. Ported so far, each behind a CMake option that is ON by default: the browser UI of SAD Part 1 (`FEATURE_REMOTE_WEB_UI`) and the first slice of the split of SAD Part 2, the dial frequency through `rig.exe` (`FEATURE_RADIO_LINK`). The antenna-tuner (ATU) control is ported as well, behind `FEATURE_AUTO_ATU`. Not ported: the ALC reading, which needs rig-control additions that exist only in the WS fork.
 
 WSJT-X can be operated remotely in two ways. Both are kept so they can be evaluated side by side.
 
-- **Part 1, Browser UI.** The complete WSJT-X runs on the PC at the radio and a browser page mirrors its Qt UI. This is the design built first in the WS fork.
-- **Part 2, Split.** The Qt UI and the QSO logic stay in `wsjtx.exe`, which runs on the operator's PC. Decoding, encoding, slot timing, keying and rig control move to a second program, `rig.exe`, on the PC at the radio. A first slice was built in the WS fork: the dial frequency (see "What is built" in Part 2).
+- **Part 1, Browser UI.** The complete WSJT-X runs on the PC at the radio and a browser page mirrors its Qt UI. It is built, behind the CMake option `FEATURE_REMOTE_WEB_UI`.
+- **Part 2, Split.** The Qt UI and the QSO logic stay in `wsjtx.exe`, which runs on the operator's PC. Decoding, encoding, slot timing, keying and rig control move to a second program, `rig.exe`, on the PC at the radio. A first slice is built: the dial frequency (see "What is built" in Part 2).
 
 ## Part 1: Browser UI (WSJT-X Remote Web UI)
 
@@ -55,7 +55,7 @@ operator action  → Browser         → Session server → Command handler → 
 
 ### Context
 
-Remote operation in Part 1 depends on a second UI. `wsjtx.exe` runs on the PC at the radio with its Qt UI, and a browser page (`remoteproto.html`) re-creates that UI by mirroring about 70 named widgets and redrawing the waterfall. Every UI feature has to be built twice, and [PROJECT_PLAN.md](PROJECT_PLAN.md) shows most of the second one still open.
+Remote operation in Part 1 depends on a second UI. `wsjtx.exe` runs on the PC at the radio with its Qt UI, and a browser page (`remote/WebUI/remoteproto.html`) re-creates that UI by mirroring about 70 named widgets and redrawing the waterfall. Every UI feature has to be built twice, and [PROJECT_PLAN.md](PROJECT_PLAN.md) shows most of the second one still open.
 
 The idea explored here makes the Qt UI itself usable remotely. The original program with its Qt UI runs on the PC where the operator sits. Only the work that must happen next to the radio moves to the PC at the radio: decoding, encoding, audio, slot timing, keying and Hamlib. The two halves talk over the internet through a small set of operations.
 
@@ -63,7 +63,7 @@ Each half is its own program. The one with the Qt UI keeps the name `wsjtx.exe`.
 
 The browser UI is kept as it is, so both ways of operating remotely can be evaluated side by side.
 
-This part describes the concept: components, interfaces and rules of behaviour. Most of it is not built anywhere; "What is built" at the end lists the part that exists in the WS fork. Code references name files and functions in this repository.
+This part describes the concept: components, interfaces and rules of behaviour. Most of it is not built; "What is built" at the end lists the part that is. Code references name files and functions in this repository.
 
 Terms used below:
 
@@ -176,11 +176,11 @@ Why the four additions are needed:
 | ID | Interface | Between | Status | Relation to today |
 |----|-----------|---------|--------|-------------------|
 | U1 | Qt desktop UI | operator, WSJT-X | Existing | unchanged |
-| B1 | Browser UI | WSJT-X, browser | Existing | WebSocket 2240, HTTP 8080, `remoteproto.html`; unchanged, served by whichever PC runs the Qt UI |
+| B1 | Browser UI | WSJT-X, browser | Existing | WebSocket 2240, HTTP 8080, `remote/WebUI/remoteproto.html`; unchanged, served by whichever PC runs the Qt UI |
 | O1 | Application API | WSJT-X, station tools | Existing | UDP 2237 |
 | O2 | Spot reporting | WSJT-X, spot networks | Existing | PSK Reporter, WSPRnet; in the split fed from L1 and L4 instead of local decoding |
 | O3 | Log services and files | WSJT-X, services | Existing | N1MM, Cloudlog, eQSL, ADIF log, ALL.TXT |
-| R1 | CAT | Radio Node, radio | Existing | Hamlib over serial/USB, including the ATU control once it is ported |
+| R1 | CAT | Radio Node, radio | Existing | Hamlib over serial/USB, including the ATU control |
 | R2 | Audio | Radio Node, radio | Existing | sound card |
 | R3 | PTT | Radio Node, radio | Existing | CAT, RTS or DTR |
 | R4 | Time | time source, Radio PC | Existing | system clock; in the split only the Radio PC must be accurate |
@@ -301,11 +301,11 @@ Open:
 
 One measurement would confirm feasibility before anything is designed in detail: timestamp when decodes become available relative to the slot boundary on the running station (the `test/ws-dump.js` probe in the WS repository sees them as they appear), and compare that margin with the round-trip delay of the intended internet link.
 
-### What is built (in the WS fork, not yet in this repository)
+### What is built
 
-In the WS fork the program with the Qt UI is named `ws.exe`; it is written `wsjtx.exe` below, the name it will have here.
+This slice was built first in the WS fork and is ported here behind the CMake option `FEATURE_RADIO_LINK`. The ALC reading is carried on the link but always reports its default here; the tuner state is real when `FEATURE_AUTO_ATU` is on.
 
-A first slice exists in the WS fork: `wsjtx.exe` can use `rig.exe` as its radio for the dial frequency. The operator changes band or frequency in the Qt UI (or in the browser UI), `rig.exe` sets the radio, and the frequency the radio reports comes back and is what `wsjtx.exe` shows.
+A first slice exists: `wsjtx.exe` can use `rig.exe` as its radio for the dial frequency. The operator changes band or frequency in the Qt UI (or in the browser UI), `rig.exe` sets the radio, and the frequency the radio reports comes back and is what `wsjtx.exe` shows.
 
 | Operation | Built |
 |-----------|-------|
@@ -316,10 +316,10 @@ A first slice exists in the WS fork: `wsjtx.exe` can use `rig.exe` as its radio 
 
 How it is put together:
 
-- **`rig.exe`** takes control of the radio with the same rig-control code as `wsjtx.exe` and listens for the radio link on TCP port 2242. It has no window; it reports what it does on its console. Sources: `RadioLink/rig_main.cpp`, `RadioLink/Node` (the radio side of the link operations) and `RadioLink/Service` (the Link service).
+- **`rig.exe`** takes control of the radio with the same rig-control code as `wsjtx.exe` and listens for the radio link on TCP port 2242. It has no window; it reports what it does on its console. Sources: `remote/RadioLink/rig_main.cpp`, `remote/RadioLink/Node` (the radio side of the link operations) and `remote/RadioLink/Service` (the Link service).
 - **Radio settings** are read by `rig.exe` on the Radio PC, as proposed in open decision 1. It reads them from the settings file of a `wsjtx.exe` set up on that PC, or from a file named on its command line; there is no settings operation on the link.
-- **`wsjtx.exe`** offers the Radio Node as one more rig in its Settings: "Radio Node (rig.exe)", with the address of the Radio PC. Its built-in radio half is untouched, as open decision 5 proposes for now. Sources: `Transceiver/RadioLinkTransceiver` and `RadioLink/Client` (the Radio link client).
-- **The link** is one WebSocket connection carrying one JSON object per message: `hello`, `status`, `setFrequency`, `error` (`RadioLink/Wire.hpp`). The interfaces of all seven operations are declared in `RadioLink/`; the ones not built do nothing yet.
+- **`wsjtx.exe`** offers the Radio Node as one more rig in its Settings: "Radio Node (rig.exe)", with the address of the Radio PC. Its built-in radio half is untouched, as open decision 5 proposes for now. Sources: `remote/RadioLink/RadioLinkTransceiver` and `remote/RadioLink/Client` (the Radio link client).
+- **The link** is one WebSocket connection carrying one JSON object per message: `hello`, `status`, `setFrequency`, `error` (`remote/RadioLink/Wire.hpp`). The interfaces of all seven operations are declared in `remote/RadioLink/`; the ones not built do nothing yet.
 
 Which source file is in which program is listed in `doc/SOURCE_MAP.md` of the WS repository, generated from the built programs by `source-map.bat`. At the time of writing `rig.exe` is made of 32 source files, 28 of them shared with `wsjtx.exe`. The decoder is in neither: it is the separate program `jt9.exe`, which `rig.exe` does not use yet.
 

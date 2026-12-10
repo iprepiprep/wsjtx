@@ -97,6 +97,9 @@ SignalMeter::SignalMeter (QWidget * parent)
 void SignalMeter::setValue(float value, float valueMax)
 {
   if(value<0) value=0;
+#if defined (FEATURE_REMOTE_WEB_UI)
+  m_value = value;
+#endif
   QFontMetrics font_metrics {m_scale->font (), nullptr};
   m_meter->setContentsMargins (0, font_metrics.ascent () / 2, 0, font_metrics.ascent () / 2 + font_metrics.descent ());
   m_meter->setValue(int(value));

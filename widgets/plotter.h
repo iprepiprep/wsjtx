@@ -14,6 +14,10 @@
 #include <QVector>
 #include <QColor>
 #include <QToolTip>
+#if defined (FEATURE_REMOTE_WEB_UI)
+#include <QByteArray>
+#include <QVariantMap>
+#endif
 
 #define VERT_DIVS 7	//specify grid screen divisions
 #define HORZ_DIVS 20
@@ -25,6 +29,9 @@ class QAction;
 class CPlotter : public QFrame
 {
   Q_OBJECT
+#if defined (FEATURE_REMOTE_WEB_UI)
+  Q_PROPERTY (double barFraction READ barFraction)   // Rx bandwidth as a fraction of the span
+#endif
 
 public:
   explicit CPlotter(QWidget *parent = 0);
@@ -74,6 +81,9 @@ public:
   void setBreadth(qint32 w) {m_w = w;}
   qint32 breadth() const {return m_w;}
   float fSpan() const {return m_fSpan;}
+#if defined (FEATURE_REMOTE_WEB_UI)
+  double barFraction() const {return m_fSpan > 0.0f ? double(m_barHz)/m_fSpan : 0.0;}
+#endif
   void setColours(QVector<QColor> const& cl);
   void setTimestamp(int n);
   void setBars(bool b);
@@ -100,6 +110,12 @@ public:
   void setDarkStyle(bool b);
 
 signals:
+#if defined (FEATURE_REMOTE_WEB_UI)
+  // Remote UI: per-line spectrum data (one int16 dB*10 per plot column)
+  // plus the render parameters, so a browser can draw the waterfall/spectrum
+  // itself at full resolution.
+  void remoteSpectrum(QByteArray const& swide, QVariantMap const& meta);
+#endif
   void freezeDecode1(int n);
   void setFreq1(int rxFreq, int txFreq);
 
@@ -136,6 +152,9 @@ private:
   bool	  m_bars;
   bool    m_freq;
   float   m_fSpan;
+#if defined (FEATURE_REMOTE_WEB_UI)
+  float   m_barHz {0};      // Rx signal bandwidth (Hz), for the remote selection box
+#endif
   float   m_pdB=0.0;
   float   m_vpixperdiv;
   bool	  m_useDarkStyle=false;

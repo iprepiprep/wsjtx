@@ -6,6 +6,9 @@
 #include "TCITransceiver.hpp"
 #include "DXLabSuiteCommanderTransceiver.hpp"
 #include "HRDTransceiver.hpp"
+#if defined (FEATURE_RADIO_LINK)
+#include "remote/RadioLink/RadioLinkTransceiver.hpp"
+#endif
 #include "EmulateSplitTransceiver.hpp"
 
 #if defined (WIN32)
@@ -31,6 +34,7 @@ namespace
       , HRDId
       , OmniRigOneId
       , OmniRigTwoId
+      , RadioNodeId
     };
 }
 
@@ -41,7 +45,10 @@ TransceiverFactory::TransceiverFactory ()
   TCITransceiver::register_transceivers (&logger_, &transceivers_, TCI1Id, TCI2Id);
   DXLabSuiteCommanderTransceiver::register_transceivers (&logger_, &transceivers_, CommanderId);
   HRDTransceiver::register_transceivers (&logger_, &transceivers_, HRDId);
-  
+#if defined (FEATURE_RADIO_LINK)
+  RadioLinkTransceiver::register_transceivers (&logger_, &transceivers_, RadioNodeId);
+#endif
+
 #if defined (WIN32)
   // OmniRig is ActiveX/COM server so only on Windows
   OmniRigTransceiver::register_transceivers (&logger_, &transceivers_, OmniRigOneId, OmniRigTwoId);
@@ -159,6 +166,17 @@ std::unique_ptr<Transceiver> TransceiverFactory::create (ParameterPack const& pa
           }
       }
       break;
+
+#if defined (FEATURE_RADIO_LINK)
+    case RadioNodeId:
+      // the radio of a Radio Node (rig.exe), reached through the radio link
+      result.reset (new RadioLinkTransceiver {&logger_, params.network_port});
+      if (target_thread)
+        {
+          result->moveToThread (target_thread);
+        }
+      break;
+#endif
 
 #if defined (WIN32)
     case OmniRigOneId:

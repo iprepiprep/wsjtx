@@ -1,6 +1,6 @@
 # Project Plan — WSJT-X Remote Web UI
 
-> **Port status.** These documents were written for the WS fork (WSJT-X Improved 3.2.0), where the features below were first built. They are carried over here as the design for porting those features into this repository one step at a time. Nothing described here is implemented in this repository yet unless a section says so.
+> **Port status.** These documents were written for the WS fork (WSJT-X Improved 3.2.0), where the features below were first built. They are carried over here as the design for porting those features into this repository one step at a time. Ported so far, each behind a CMake option that is ON by default: the browser UI of SAD Part 1 (`FEATURE_REMOTE_WEB_UI`) and the first slice of the split of SAD Part 2, the dial frequency through `rig.exe` (`FEATURE_RADIO_LINK`). The antenna-tuner (ATU) control is ported as well, behind `FEATURE_AUTO_ATU`. Not ported: the ALC reading, which needs rig-control additions that exist only in the WS fork.
 
 ## Goal
 Deliver the remote browser UI from [URS.md](URS.md) using the in-process architecture in [SAD.md](SAD.md), built as thin, independently shippable phases — each usable on its own and lower-risk than one large change.

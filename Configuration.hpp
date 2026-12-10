@@ -397,6 +397,12 @@ public:
   //
   Q_SLOT void transceiver_tune (bool = false);
 
+#if defined (FEATURE_AUTO_ATU)
+  // Enable/disable the rig's antenna tuner (RIG_FUNC_TUNER).
+  //
+  Q_SLOT void transceiver_set_tuner (bool = false);
+#endif
+
   // Set period for TCI audio
   //
   Q_SLOT void transceiver_period (double = 15.0, bool force = false);

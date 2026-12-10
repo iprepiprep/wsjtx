@@ -127,6 +127,12 @@ void TransceiverBase::set (TransceiverState const& s,
             audio_cmd = true;
             requested_.tune (s.tune ());
           }
+#if defined (FEATURE_AUTO_ATU)
+          if (requested_.tuner() != s.tuner()) {
+            do_set_tuner (s.tuner());
+            requested_.tuner (s.tuner ());
+          }
+#endif
           if (!audio_cmd) {
             bool ptt_on {false};
             bool ptt_off {false};
@@ -346,6 +352,31 @@ void TransceiverBase::update_swr (unsigned int p)
   CAT_TRACE ("swr: " << p);
   actual_.swr (p);
 }
+
+#if defined (FEATURE_AUTO_ATU)
+void TransceiverBase::update_tuner (bool state)
+{
+  CAT_TRACE ("tuner: " << state);
+  actual_.tuner (state);
+  // Track the rig's actual tuner state into requested_ too, so the set() edge
+  // detector (requested_.tuner() != s.tuner()) always fires on a user toggle —
+  // even after a front-panel change or an initial state we never commanded.
+  requested_.tuner (state);
+}
+
+void TransceiverBase::update_atu_tuning (bool state)
+{
+  CAT_TRACE ("atu tuning: " << state);
+  actual_.atu_tuning (state);
+}
+
+void TransceiverBase::update_capabilities (bool atu_tune, bool tuner_switch)
+{
+  CAT_TRACE ("caps atu_tune: " << atu_tune << " tuner_switch: " << tuner_switch);
+  actual_.atu_tune_capable (atu_tune);
+  actual_.tuner_switch_capable (tuner_switch);
+}
+#endif
 
 void TransceiverBase::update_complete (bool force_signal)
 {
