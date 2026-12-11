@@ -9,12 +9,38 @@
 
 #include "Receiver.hpp"
 #include "Decoder.hpp"
+#include "Transmitter.hpp"
 
 #include "moc_Node.cpp"
 
 namespace
 {
   int const retry_interval_ms {5000}; // between attempts to take control of the radio
+
+  // transmitting
+  quint32 const tx_period_ms {15000}; // FT8, the only mode so far
+  int const tx_delay_ms {200};        // from keying to audio, and from the end of the audio to unkeying, as in wsjtx.exe
+  int const tx_too_early_ms {2000};   // a request for a slot further ahead than this is refused
+  int const tx_audio_starts_ms {500}; // into the slot: where the signal of FT8 begins
+  // into the slot: where the signal of FT8 ends (79 symbols of 0.16 s), with
+  // a little to spare. The modulator does not say when a waveform
+  // is through, so the end is timed, as wsjtx.exe does it.
+  int const tx_message_end_ms {500 + 79 * 160 + 60};
+  int const tx_carrier_limit_ms {30000};
+  int const default_offset_hz {1500};
+  int const max_offset_hz {5000};
+
+  char const * outcome_text (RadioLink::TransmitOutcome outcome)
+  {
+    switch (outcome)
+      {
+      case RadioLink::TransmitOutcome::started: return "started";
+      case RadioLink::TransmitOutcome::completed: return "completed";
+      case RadioLink::TransmitOutcome::refused: return "refused";
+      case RadioLink::TransmitOutcome::aborted: return "ended early";
+      }
+    return "";
+  }
 
   QString one_line (QString text)
   {
@@ -25,12 +51,21 @@ namespace
 namespace RadioLink
 {
   Node::Node (TransceiverFactory * factory, TransceiverFactory::ParameterPack const& rig
-              , Receiver * receiver, Decoder * decoder, QObject * parent)
+              , Receiver * receiver, Decoder * decoder, Transmitter * transmitter, QObject * parent)
     : Link {parent}
     , factory_ {factory}
     , rigParameters_ (rig)
     , receiver_ {receiver}
     , decoder_ {receiver ? decoder : nullptr}
+    , transmitter_ {transmitter}
+    , tx_ {Tx::idle}
+    , txKeyed_ {false}
+    , txAudio_ {false}
+    , txRun_ {-1}
+    , lastOffsetHz_ {default_offset_hz}
+    , txStartTimer_ {new QTimer {this}}
+    , txLimitTimer_ {new QTimer {this}}
+    , txTailTimer_ {new QTimer {this}}
     , instance_ {static_cast<quint64> (QDateTime::currentMSecsSinceEpoch ())}
     , retryTimer_ {new QTimer {this}}
     , rig_ {nullptr}
@@ -53,6 +88,35 @@ namespace RadioLink
         connect (decoder_, &Decoder::received, this, &Node::received);
         connect (decoder_, &Decoder::passFinished, this, &Node::passFinished);
         connect (decoder_, &Decoder::note, this, &Node::note);
+      }
+    txStartTimer_->setSingleShot (true);
+    connect (txStartTimer_, &QTimer::timeout, this, &Node::proceed);
+    txLimitTimer_->setSingleShot (true);
+    connect (txLimitTimer_, &QTimer::timeout, this, [this] {
+        if (Tx::carrier == tx_)
+          {
+            endTransmission (TransmitOutcome::aborted, TransmitCause::tuneTimeLimit);
+          }
+        else if (Tx::message == tx_)
+          {
+            endTransmission (TransmitOutcome::completed, TransmitCause::none);
+          }
+      });
+    txTailTimer_->setSingleShot (true);
+    txTailTimer_->setInterval (tx_delay_ms);
+    connect (txTailTimer_, &QTimer::timeout, this, [this] {
+        if (Tx::idle == tx_) key (false);
+      });
+    if (transmitter_)
+      {
+        connect (transmitter_, &Transmitter::note, this, &Node::note);
+        connect (transmitter_, &Transmitter::ended, this, [this] (int run) {
+            // the audio of the transmission in progress ended by itself
+            if (Tx::idle != tx_ && txAudio_ && run == txRun_)
+              {
+                endTransmission (TransmitOutcome::completed, TransmitCause::none);
+              }
+          });
       }
     rigThread_.start ();
   }
@@ -87,6 +151,9 @@ namespace RadioLink
   {
     wanted_ = false;
     retryTimer_->stop ();
+    endTransmission (TransmitOutcome::aborted, TransmitCause::stopRequested);
+    txTailTimer_->stop ();
+    key (false);
     if (receiver_) receiver_->stop ();
     if (decoder_) decoder_->stop ();
     closeRig ();
@@ -180,7 +247,9 @@ namespace RadioLink
   void Node::handleRigFailure (QString const& reason)
   {
     Q_EMIT note ("no control of the radio: " + one_line (reason));
+    endTransmission (TransmitOutcome::aborted, TransmitCause::rigFault);
     closeRig ();
+    wanted_state_.ptt (false);
 
     status_.commandSequence = lastSequence_;
     status_.rigOnline = false;
@@ -224,9 +293,36 @@ namespace RadioLink
   {
     if (TuneType::antennaTuner != type)
       {
-        // a tuning carrier needs the modulator and keying, which are not here yet
-        answerWithoutRig (sequenceNumber);
-        notCarriedOut ("tune with a carrier");
+        // a tuning carrier, made here by the transmitter
+        lastSequence_ = sequenceNumber;
+        if (!on)
+          {
+            if (Tx::carrier == tx_) endTransmission (TransmitOutcome::aborted, TransmitCause::stopRequested);
+          }
+        else if (Tx::carrier != tx_)
+          {
+            TransmitReport carrier;
+            carrier.kind = TransmitKind::tuneCarrier;
+            carrier.offsetHz = lastOffsetHz_;
+            auto const why = cannotTransmit ();
+            if (!why.isEmpty ())
+              {
+                refuse (carrier, TransmitCause::rigFault, why);
+              }
+            else
+              {
+                // a message that is being sent gives way
+                endTransmission (TransmitOutcome::aborted, TransmitCause::stopRequested);
+                txReport_ = carrier;
+                tx_ = Tx::carrier;
+                txAudio_ = false;
+                status_.tuning = true;
+                txStartTimer_->start (0);
+                txLimitTimer_->start (tx_carrier_limit_ms);
+              }
+          }
+        status_.commandSequence = sequenceNumber;
+        Q_EMIT statusChanged (status_);
         return;
       }
     if (answerWithoutRig (sequenceNumber)) return;
@@ -252,12 +348,167 @@ namespace RadioLink
   }
 
   //
+  // transmitting
+  //
+  QString Node::cannotTransmit () const
+  {
+    if (!transmitter_ || !transmitter_->hasDevice ()) return "there is no audio output";
+    if (!rig_ || !status_.rigOnline) return "there is no control of the radio";
+    return QString {};
+  }
+
+  void Node::refuse (TransmitReport report, TransmitCause cause, QString const& why)
+  {
+    report.outcome = TransmitOutcome::refused;
+    report.cause = cause;
+    Q_EMIT note (QString {"transmit: %1 refused: %2"}
+                 .arg (TransmitKind::tuneCarrier == report.kind ? QString {"tuning carrier"} : '"' + report.text + '"', why));
+    Q_EMIT transmitReport (report);
+  }
+
+  void Node::key (bool on)
+  {
+    if (on) txTailTimer_->stop ();
+    if (on == wanted_state_.ptt ()) return;
+    wanted_state_.ptt (on);
+    if (!rig_) return;
+    wanted_state_.online (true);
+    Q_EMIT setRig (wanted_state_, lastSequence_);
+  }
+
+  void Node::send (SendRequest const& request)
+  {
+    TransmitReport wanted;
+    wanted.kind = TransmitKind::message;
+    wanted.slot = request.slot;
+    wanted.text = request.text.trimmed ();
+    wanted.offsetHz = request.offsetHz;
+
+    auto const why = cannotTransmit ();
+    if (!why.isEmpty ())
+      {
+        refuse (wanted, TransmitCause::rigFault, why);
+        return;
+      }
+    auto const into_slot = QDateTime::currentMSecsSinceEpoch () - request.slot.startMs;
+    if (!request.slot.isValid () || tx_period_ms != request.slot.periodMs)
+      {
+        refuse (wanted, TransmitCause::slotTooLate, "not a slot of FT8, the only mode that can be sent yet");
+        return;
+      }
+    if (into_slot >= 3 * qint64 (tx_period_ms) / 4 || into_slot < -tx_too_early_ms)
+      {
+        refuse (wanted, TransmitCause::slotTooLate
+                , QString {"the request came %1 s after the start of its slot"}.arg (into_slot / 1000., 0, 'f', 1));
+        return;
+      }
+    if (wanted.text.isEmpty () || request.offsetHz < 0 || request.offsetHz > max_offset_hz)
+      {
+        refuse (wanted, TransmitCause::none, "no message, or an audio offset outside 0 to 5000 Hz");
+        return;
+      }
+
+    // something else that is on the air gives way; a message for the
+    // same slot is replaced where it is
+    auto const replaces = Tx::message == tx_ && txReport_.slot == request.slot;
+    if (!replaces) endTransmission (TransmitOutcome::aborted, TransmitCause::stopRequested);
+
+    wanted.text = transmitter_->encode (wanted.text, request.offsetHz);
+    lastOffsetHz_ = request.offsetHz;
+    txReport_ = wanted;
+    if (replaces)
+      {
+        if (txAudio_) report (TransmitOutcome::started, TransmitCause::none, true);
+        return;
+      }
+
+    tx_ = Tx::message;
+    txAudio_ = false;
+    // key at the start of the slot, or now when it has begun
+    txStartTimer_->start (int (qMax (qint64 (0), -into_slot)));
+    txLimitTimer_->start (int (tx_message_end_ms - into_slot));
+  }
+
+  void Node::proceed ()
+  {
+    if (Tx::idle == tx_) return;
+    if (!txKeyed_)
+      {
+        txKeyed_ = true;
+        key (true);
+        txStartTimer_->start (tx_delay_ms);
+        return;
+      }
+    // the radio has had time to switch to transmit: start the audio
+    txAudio_ = true;
+    auto late = false;
+    if (Tx::carrier == tx_)
+      {
+        txRun_ = transmitter_->carrier (txReport_.offsetHz);
+      }
+    else
+      {
+        late = QDateTime::currentMSecsSinceEpoch () - txReport_.slot.startMs > tx_audio_starts_ms + 100;
+        txRun_ = transmitter_->play ();
+      }
+    report (TransmitOutcome::started, TransmitCause::none, late);
+  }
+
+  void Node::endTransmission (TransmitOutcome outcome, TransmitCause cause)
+  {
+    if (Tx::idle == tx_) return;
+    txStartTimer_->stop ();
+    txLimitTimer_->stop ();
+    if (txAudio_ && transmitter_) transmitter_->halt ();
+    auto const was_carrier = Tx::carrier == tx_;
+    auto const keyed = txKeyed_;
+    tx_ = Tx::idle;
+    txKeyed_ = false;
+    txAudio_ = false;
+    txRun_ = -1;
+    report (outcome, cause);
+    if (keyed)
+      {
+        // let the audio that is still in the sound card out, then unkey
+        txTailTimer_->start ();
+      }
+    if (was_carrier)
+      {
+        status_.tuning = false;
+        Q_EMIT statusChanged (status_);
+      }
+  }
+
+  void Node::report (TransmitOutcome outcome, TransmitCause cause, bool late)
+  {
+    auto result = txReport_;
+    result.outcome = outcome;
+    result.cause = cause;
+    result.late = late;
+    Q_EMIT note (QString {"transmit: %1 %2%3"}
+                 .arg (TransmitKind::tuneCarrier == result.kind ? QString {"tuning carrier"} : '"' + result.text + '"')
+                 .arg (outcome_text (outcome))
+                 .arg (late ? " (late)" : ""));
+    Q_EMIT transmitReport (result);
+  }
+
+  void Node::stop ()
+  {
+    endTransmission (TransmitOutcome::aborted, TransmitCause::stopRequested);
+  }
+
+  void Node::setTxAttenuation (qreal attenuationDb, unsigned sequenceNumber)
+  {
+    if (transmitter_) transmitter_->setAttenuation (attenuationDb);
+    lastSequence_ = sequenceNumber;
+    status_.commandSequence = sequenceNumber;
+    Q_EMIT statusChanged (status_);
+  }
+
+  //
   // operations that are not carried out yet
   //
-  void Node::send (SendRequest const&) {notCarriedOut ("send");}
-  void Node::stop () {notCarriedOut ("stop");}
   void Node::setMode (Modes::Mode, unsigned) {notCarriedOut ("setMode");}
-  void Node::setTxAttenuation (qreal, unsigned) {notCarriedOut ("setTxAttenuation");}
   void Node::setListeningContext (ListeningContext const&) {notCarriedOut ("setListeningContext");}
 
   void Node::notCarriedOut (char const * operation)

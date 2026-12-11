@@ -8,8 +8,7 @@
 // Built so far: control of the radio's dial frequency and antenna
 // tuner, reporting of the radio's state, the spectrum of the receive
 // audio for the waterfall and the signal meter of wsjtx.exe, and the
-// decoder (FT8). The encoder, transmit audio, slot timing and keying
-// are not in rig.exe yet.
+// decoder and transmitting (both FT8 only).
 //
 // The radio is the one set up in wsjtx.exe on the same PC: rig.exe reads
 // the radio settings from the settings file of wsjtx.exe (or from the
@@ -47,6 +46,7 @@
 #include "remote/RadioLink/Node.hpp"
 #include "remote/RadioLink/Receiver.hpp"
 #include "remote/RadioLink/Decoder.hpp"
+#include "remote/RadioLink/Transmitter.hpp"
 #include "Audio/AudioDevice.hpp"
 #include "remote/RadioLink/Service.hpp"
 
@@ -122,15 +122,6 @@ namespace
     // a radio that carries its own audio (TCI) saves no channel of a sound card
     *channel = "Left" == channel_name || "Right" == channel_name || "Both" == channel_name
       ? AudioDevice::fromString (channel_name) : AudioDevice::Mono;
-  }
-
-  bool has_audio_device (QAudio::Mode mode, QString const& name)
-  {
-    for (auto const& device : QAudioDeviceInfo::availableDevices (mode))
-      {
-        if (device.deviceName () == name) return true;
-      }
-    return false;
   }
 
   void register_types ()
@@ -345,9 +336,7 @@ int main (int argc, char * argv[])
                                 .absoluteFilePath (instance_name)};
       RadioLink::Decoder decoder {instance_name, decoder_dir, decoder_dir.absoluteFilePath ("temp")};
 
-      // The transmit audio. Nothing is sent to it yet: transmitting
-      // needs the Send operation (L2), which is not built. It is read
-      // and checked now so that a wrong name shows up at once.
+      // the transmit audio
       QString audio_out_name;
       AudioDevice::Channel audio_out_channel {AudioDevice::Mono};
       read_audio_settings (settings_path, "SoundOutName", "AudioOutputChannel", &audio_out_name, &audio_out_channel);
@@ -355,21 +344,20 @@ int main (int argc, char * argv[])
         {
           audio_out_name = parser.value (audio_out_option);
         }
-      if (audio_out_name.isEmpty ())
+      auto const audio_out_device = RadioLink::Transmitter::findDevice (audio_out_name);
+      if (audio_out_device.isNull ())
         {
-          say ("audio output: none is set up. See --audio-out.");
-        }
-      else if (!has_audio_device (QAudio::AudioOutput, audio_out_name))
-        {
-          say (QString {"audio output: \"%1\" is not on this PC. See --list-audio."}.arg (audio_out_name));
+          say (audio_out_name.isEmpty ()
+               ? QString {"audio output: none is set up, so nothing can be transmitted. See --audio-out."}
+               : QString {"audio output: \"%1\" is not on this PC, so nothing can be transmitted. See --list-audio."}.arg (audio_out_name));
         }
       else
         {
-          say (QString {"audio output: %1 (%2), not used until transmitting is built"}
-               .arg (audio_out_name, AudioDevice::toString (audio_out_channel)));
+          say (QString {"audio output: %1 (%2)"}.arg (audio_out_name, AudioDevice::toString (audio_out_channel)));
         }
+      RadioLink::Transmitter transmitter {audio_out_device, audio_out_channel};
 
-      RadioLink::Node node {&factory, radio, &receiver, have_audio ? &decoder : nullptr};
+      RadioLink::Node node {&factory, radio, &receiver, have_audio ? &decoder : nullptr, &transmitter};
       RadioLink::Service service {&node, node.instance ()};
       QObject::connect (&node, &RadioLink::Node::note, &say);
       QObject::connect (&service, &RadioLink::Service::note, &say);

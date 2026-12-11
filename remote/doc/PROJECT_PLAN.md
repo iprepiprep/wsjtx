@@ -116,9 +116,9 @@ The operations are those of the radio link in SAD Part 2 (L1 to L7).
 - [x] Dial frequency (checked; reported working with the FT-710)
 - [x] Antenna tuner on/off (checked with Hamlib's dummy radio)
 - [x] Antenna tuner tune cycle (checked with Hamlib's dummy radio)
-- [ ] Tune with a carrier (needs L2)
+- [x] Tune with a carrier, limited to 30 s by rig.exe (checked with Hamlib's dummy radio)
 - [ ] Mode
-- [ ] Tx power
+- [x] Tx power: the Pwr control sets the audio level at rig.exe (sent and accepted; the level was not measured)
 - [ ] Split / separate transmit frequency
 
 **L4 Status**
@@ -128,7 +128,7 @@ The operations are those of the radio link in SAD Part 2 (L1 to L7).
 - [ ] ALC
 - [ ] Mode of the radio
 - [ ] Clock state of the Radio PC
-- [ ] Transmit reports
+- [x] Transmit reports: started, completed, refused, ended early (checked); wsjtx shows refusals in the status bar (not checked)
 
 **L6 Spectrum**
 - [x] Receive audio from a sound card of the Radio PC (checked; reported working with the FT-710)
@@ -148,9 +148,15 @@ The operations are those of the radio link in SAD Part 2 (L1 to L7).
 - [ ] Own call, DX call, QSO progress, offsets to rig.exe
 
 **L2 Send**
-- [ ] Encoder, modulator and slot timing in rig.exe
-- [ ] Keying the radio
-- [ ] Transmit audio to a sound card of the Radio PC (the device is read and checked, nothing is played)
+- [x] Encoder, modulator and slot timing in rig.exe: FT8 (checked with Hamlib's dummy radio; not yet on the air)
+- [x] Keying the radio, with unkeying by rig.exe itself (checked with Hamlib's dummy radio)
+- [x] Transmit audio to a sound card of the Radio PC (played without an error; not listened to or measured)
+- [x] Stop / Halt Tx (checked)
+- [x] A changed message replaces the one being sent (checked at rig.exe)
+- [x] A request that comes too late in its slot is refused (checked)
+- [ ] Modes other than FT8, Fox and SuperFox
+- [ ] High-SWR stop, sub-band limit and transmit inhibit at the Radio PC
+- [ ] wsjtx ends its transmit display on the report of rig.exe (it now runs to the end of its own timing)
 
 **Settings in wsjtx with the rig "Radio Node (rig.exe)"**
 - [x] Sound card section greyed out (checked)

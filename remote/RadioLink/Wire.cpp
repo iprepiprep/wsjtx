@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <limits>
+#include <cstddef>
 
 #include <QDataStream>
 #include <QIODevice>
@@ -47,6 +48,25 @@ namespace
     slot->startMs = static_cast<qint64> (start);
     slot->periodMs = period;
     return true;
+  }
+
+  char const * const outcome_names[] {"started", "completed", "refused", "aborted"};
+  char const * const cause_names[] {"none", "stopRequested", "slotTooLate", "highSwr", "subBandLimit"
+                                    , "txInhibit", "tuneTimeLimit", "rigFault"};
+
+  template<typename T, std::size_t N>
+  bool to_enum (QJsonValue const& value, char const * const (&names)[N], T * result)
+  {
+    auto const name = value.toString ();
+    for (std::size_t i = 0; i < N; ++i)
+      {
+        if (name == names[i])
+          {
+            *result = static_cast<T> (i);
+            return true;
+          }
+      }
+    return false;
   }
 
   // the binary frame of a spectrum row, see Wire.hpp
@@ -205,6 +225,92 @@ namespace RadioLink
           return false;
         }
       *on = message.value ("on").toBool ();
+      return true;
+    }
+
+    QJsonObject setTxAttenuation (qreal attenuationDb, unsigned sequenceNumber)
+    {
+      QJsonObject message;
+      message["op"] = Op::setTxAttenuation;
+      message["db"] = attenuationDb;
+      message["seq"] = static_cast<double> (sequenceNumber);
+      return message;
+    }
+
+    bool toSetTxAttenuation (QJsonObject const& message, qreal * attenuationDb, unsigned * sequenceNumber)
+    {
+      auto const db = message.value ("db");
+      if (!db.isDouble () || !(db.toDouble () >= 0.) || !to_unsigned (message.value ("seq"), sequenceNumber))
+        {
+          return false;
+        }
+      *attenuationDb = db.toDouble ();
+      return true;
+    }
+
+    QJsonObject send (SendRequest const& request)
+    {
+      QJsonObject message;
+      message["op"] = Op::send;
+      put_slot (&message, request.slot);
+      message["text"] = request.text;
+      message["hz"] = request.offsetHz;
+      return message;
+    }
+
+    bool toSend (QJsonObject const& message, SendRequest * request)
+    {
+      SendRequest result;
+      unsigned hz;
+      if (!to_slot (message, &result.slot) || !message.value ("text").isString ()
+          || !to_unsigned (message.value ("hz"), &hz) || hz > 20000u)
+        {
+          return false;
+        }
+      result.text = message.value ("text").toString ();
+      result.offsetHz = static_cast<int> (hz);
+      *request = result;
+      return true;
+    }
+
+    QJsonObject stop ()
+    {
+      QJsonObject message;
+      message["op"] = Op::stop;
+      return message;
+    }
+
+    QJsonObject transmitReport (TransmitReport const& report)
+    {
+      QJsonObject message;
+      message["op"] = Op::transmitReport;
+      message["kind"] = TransmitKind::tuneCarrier == report.kind ? "tuneCarrier" : "message";
+      message["slotStartMs"] = static_cast<double> (qMax (qint64 (0), report.slot.startMs));
+      message["slotPeriodMs"] = static_cast<double> (report.slot.periodMs);
+      message["text"] = report.text;
+      message["hz"] = report.offsetHz;
+      message["outcome"] = outcome_names[static_cast<int> (report.outcome)];
+      message["cause"] = cause_names[static_cast<int> (report.cause)];
+      message["late"] = report.late;
+      return message;
+    }
+
+    bool toTransmitReport (QJsonObject const& message, TransmitReport * report)
+    {
+      TransmitReport result;
+      auto const kind = message.value ("kind").toString ();
+      if (("message" != kind && "tuneCarrier" != kind)
+          || !to_enum (message.value ("outcome"), outcome_names, &result.outcome))
+        {
+          return false;
+        }
+      result.kind = "tuneCarrier" == kind ? TransmitKind::tuneCarrier : TransmitKind::message;
+      to_enum (message.value ("cause"), cause_names, &result.cause);
+      to_slot (message, &result.slot); // a tuning carrier has none
+      result.text = message.value ("text").toString ();
+      result.offsetHz = message.value ("hz").toInt ();
+      result.late = message.value ("late").toBool ();
+      *report = result;
       return true;
     }
 

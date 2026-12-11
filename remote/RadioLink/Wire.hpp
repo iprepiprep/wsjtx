@@ -9,6 +9,7 @@
 #include "Status.hpp"
 #include "Spectrum.hpp"
 #include "Receive.hpp"
+#include "Send.hpp"
 #include "RigCommands.hpp"
 
 /**
@@ -31,6 +32,10 @@
  * | setFrequency | wsjtx.exe to rig.exe | hz, seq                                | L3 RadioLink::Link::setFrequency() |
  * | tune         | wsjtx.exe to rig.exe | type ("carrier" or "antennaTuner"), on, seq | L3 RadioLink::Link::tune()   |
  * | setTuner     | wsjtx.exe to rig.exe | on, seq                                | L3 RadioLink::Link::setTuner()    |
+ * | setTxAttenuation | wsjtx.exe to rig.exe | db, seq                            | L3 RadioLink::Link::setTxAttenuation() |
+ * | send         | wsjtx.exe to rig.exe | slotStartMs, slotPeriodMs, text, hz    | L2 RadioLink::Link::send()        |
+ * | stop         | wsjtx.exe to rig.exe | none                                   | L2 RadioLink::Link::stop()        |
+ * | transmitReport | rig.exe to wsjtx.exe | kind, slotStartMs, slotPeriodMs, text, hz, outcome, cause, late | L4 RadioLink::Link::transmitReport() |
  * | decoded      | rig.exe to wsjtx.exe | slotStartMs, slotPeriodMs, mode, snr, dt, hz, text, lowConfidence, ap | L1 RadioLink::Link::received() |
  * | passFinished | rig.exe to wsjtx.exe | slotStartMs, slotPeriodMs, lastPass, decoded | L1 RadioLink::Link::passFinished() |
  * | error        | rig.exe to wsjtx.exe | text                                  | a message rig.exe could not act on |
@@ -44,6 +49,12 @@
  * The status members are rigOnline, rigError, dialHz, transmitting,
  * tuning, signalLevel, powerMw, swrTimes100, alc, tunerOn,
  * tunerTuning, tunerTuneCapable and tunerSwitchCapable.
+ *
+ * In a transmitReport, "kind" is "message" or "tuneCarrier", "outcome"
+ * is "started", "completed", "refused" or "aborted", and "cause" is
+ * "none", "stopRequested", "slotTooLate", "highSwr", "subBandLimit",
+ * "txInhibit", "tuneTimeLimit" or "rigFault". A tuning carrier has no
+ * slot: its slotPeriodMs is 0.
  * RadioLink::Status::mode and RadioLink::Status::clock are not
  * carried yet.
  *
@@ -77,7 +88,7 @@ namespace RadioLink
   namespace Wire
   {
     /** @brief Version of the message set. Both ends must use the same one. */
-    constexpr int protocolVersion {4};
+    constexpr int protocolVersion {5};
 
     /** @brief TCP port rig.exe listens on unless told otherwise. */
     constexpr quint16 defaultPort {2242};
@@ -90,6 +101,10 @@ namespace RadioLink
       char const * const setFrequency {"setFrequency"};
       char const * const tune {"tune"};
       char const * const setTuner {"setTuner"};
+      char const * const setTxAttenuation {"setTxAttenuation"};
+      char const * const send {"send"};
+      char const * const stop {"stop"};
+      char const * const transmitReport {"transmitReport"};
       char const * const decoded {"decoded"};
       char const * const passFinished {"passFinished"};
       char const * const error {"error"};
@@ -165,6 +180,38 @@ namespace RadioLink
      * @return False when a member is missing or has the wrong type.
      */
     bool toSetTuner (QJsonObject const& message, bool * on, unsigned * sequenceNumber);
+
+    /** @brief The message for RadioLink::Link::setTxAttenuation(). */
+    QJsonObject setTxAttenuation (qreal attenuationDb, unsigned sequenceNumber);
+
+    /**
+     * @brief Read a setTxAttenuation message.
+     * @return False when a member is missing, has the wrong type or
+     * the attenuation is below 0.
+     */
+    bool toSetTxAttenuation (QJsonObject const& message, qreal * attenuationDb, unsigned * sequenceNumber);
+
+    /** @brief The message for RadioLink::Link::send(). */
+    QJsonObject send (SendRequest const& request);
+
+    /**
+     * @brief Read a send message.
+     * @return False when the slot, the text or the offset is missing
+     * or cannot be used.
+     */
+    bool toSend (QJsonObject const& message, SendRequest * request);
+
+    /** @brief The message for RadioLink::Link::stop(). */
+    QJsonObject stop ();
+
+    /** @brief The message for RadioLink::Link::transmitReport(). */
+    QJsonObject transmitReport (TransmitReport const& report);
+
+    /**
+     * @brief Read a transmitReport message.
+     * @return False when the kind or the outcome is missing or not known.
+     */
+    bool toTransmitReport (QJsonObject const& message, TransmitReport * report);
 
     /** @brief The message for RadioLink::Link::received(). */
     QJsonObject decoded (DecodedMessage const& message);

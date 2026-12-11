@@ -732,6 +732,9 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
            , this, &MainWindow::radioNodeDecoded);
   connect (RadioLink::SpectrumFeed::instance (), &RadioLink::SpectrumFeed::passFinished
            , this, &MainWindow::radioNodePassFinished);
+  // ... and it tells what happened to a transmission (L2, L4)
+  connect (RadioLink::SpectrumFeed::instance (), &RadioLink::SpectrumFeed::transmitReport
+           , this, &MainWindow::radioNodeTransmitReport);
 #endif
 
 #if defined (FEATURE_REMOTE_WEB_UI)
@@ -8308,6 +8311,10 @@ void MainWindow::guiUpdate()
         }
       }
     }
+#if defined (FEATURE_RADIO_LINK)
+    // the message was changed during a transmission: the Radio Node goes on with the new one
+    if (m_restart && m_radioNodeRx && m_transmitting && !m_tune) radioNodeSendMessage ();
+#endif
     m_restart=false;
 //----------------------------------------------------------------------
   } else {
@@ -8317,6 +8324,12 @@ void MainWindow::guiUpdate()
   }
 
   if (g_iptt == 1 && m_iptt0 == 0) {
+#if defined (FEATURE_RADIO_LINK)
+    // Asked for now, when the radio is to be keyed, and not when the
+    // local modulator would start: the Radio Node keys, waits for the
+    // radio and starts the audio itself.
+    if (m_radioNodeRx) radioNodeTransmit ();
+#endif
     auto const& current_message = QString::fromLatin1 (msgsent);
     if(m_config.watchdog () && m_mode!="WSPR" && m_mode!="FST4W"
        && current_message != m_msgSent0) {
@@ -9099,6 +9112,68 @@ void MainWindow::radioNodePassFinished (RadioLink::DecodePassFinished const& pas
   // decodeDone() looks here to see whether this was the last pass over the slot
   dec_data.params.nzhsym = pass.lastPass ? 50 : 41;
   radioNodeLine (pass.slot, QString::asprintf ("<DecodeFinished>%4d%4d%9d", 0, pass.decoded, 0).toLatin1 ());
+}
+
+void MainWindow::radioNodeTransmit ()
+{
+  auto * const feed = RadioLink::SpectrumFeed::instance ();
+  // the level of the Pwr control, sent every time so that a Radio Node that was restarted has it
+  Q_EMIT feed->txAttenuation (ui->outAttenuation->value () / 10.);
+  if (m_tune)
+    {
+      // ended by unkeying, which tells the Radio Node to stop
+      Q_EMIT feed->tuneCarrier (true);
+      return;
+    }
+  if (m_mode != "FT8" || SpecOp::FOX == m_specOp || (SpecOp::HOUND == m_specOp && m_config.superFox ()))
+    {
+      QTimer::singleShot (0, this, [this] {
+          on_stopTxButton_clicked ();
+          MessageBox::warning_message (this, tr ("Radio Node")
+                                       , tr ("Only FT8 messages can be transmitted through the Radio Node so far."));
+        });
+      return;
+    }
+  radioNodeSendMessage ();
+}
+
+void MainWindow::radioNodeSendMessage ()
+{
+  RadioLink::SendRequest request;
+  request.slot.periodMs = static_cast<quint32> (qRound (1000. * m_TRperiod));
+  if (!request.slot.periodMs) return;
+  auto const now = QDateTime::currentMSecsSinceEpoch ();
+  request.slot.startMs = now - now % qint64 (request.slot.periodMs);
+  request.text = m_currentMessage.trimmed ();
+  request.offsetHz = ui->TxFreqSpinBox->value () - m_XIT;
+  Q_EMIT RadioLink::SpectrumFeed::instance ()->send (request);
+}
+
+void MainWindow::radioNodeTransmitReport (RadioLink::TransmitReport const& report)
+{
+  if (!m_radioNodeRx) return;
+  // Only what went wrong is shown. An end asked for from here is not news.
+  if (RadioLink::TransmitOutcome::refused != report.outcome
+      && (RadioLink::TransmitOutcome::aborted != report.outcome
+          || RadioLink::TransmitCause::stopRequested == report.cause))
+    {
+      return;
+    }
+  QString why;
+  switch (report.cause)
+    {
+    case RadioLink::TransmitCause::slotTooLate: why = tr ("too late in the slot"); break;
+    case RadioLink::TransmitCause::tuneTimeLimit: why = tr ("the time limit for tuning was reached"); break;
+    case RadioLink::TransmitCause::rigFault: why = tr ("no control of the radio or no audio output at the Radio Node"); break;
+    case RadioLink::TransmitCause::highSwr: why = tr ("high SWR"); break;
+    case RadioLink::TransmitCause::subBandLimit: why = tr ("outside the permitted sub-band"); break;
+    case RadioLink::TransmitCause::txInhibit: why = tr ("transmit inhibit is active at the Radio Node"); break;
+    default: why = tr ("see the log of the Radio Node"); break;
+    }
+  auto const what = RadioLink::TransmitKind::tuneCarrier == report.kind ? tr ("tuning") : tr ("transmission");
+  showStatusMessage (RadioLink::TransmitOutcome::refused == report.outcome
+                     ? tr ("Radio Node refused the %1: %2").arg (what, why)
+                     : tr ("Radio Node ended the %1 early: %2").arg (what, why));
 }
 
 void MainWindow::radioNodeLine (RadioLink::Slot const& slot, QByteArray const& line)
@@ -12894,6 +12969,15 @@ void MainWindow::rigFailure (QString const& reason)
 
 void MainWindow::transmit (double snr)
 {
+#if defined (FEATURE_RADIO_LINK)
+  if (m_radioNodeRx)
+    {
+      // the audio is made at the radio, by the Radio Node, which
+      // was asked for it when the radio was keyed (guiUpdate ())
+      Q_UNUSED (snr);
+      return;
+    }
+#endif
   double toneSpacing=0.0;
   if (m_mode == "JT65") {
     if(m_nSubMode==0) toneSpacing=11025.0/4096.0;
@@ -13176,6 +13260,9 @@ void MainWindow::on_outAttenuation_valueChanged (int a)
     m_pwrBandTuneMemory[curBand] = a; // remember our Tune pwr
   }
   // Updating attenuation for tuning is done in stop_tuning
+#if defined (FEATURE_RADIO_LINK)
+  if (m_radioNodeRx) Q_EMIT RadioLink::SpectrumFeed::instance ()->txAttenuation (dBAttn);
+#endif
   if (m_tci_audio) {
     Q_EMIT m_config.transceiver_txvolume(dBAttn);
   } else {

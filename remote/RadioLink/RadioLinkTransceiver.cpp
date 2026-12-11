@@ -43,6 +43,11 @@ RadioLinkTransceiver::RadioLinkTransceiver (logger_type * logger, QString const&
   , sequence_ {0}
   , haveStatus_ {false}
 {
+  // what the main window wants transmitted; queued into this thread
+  auto * const feed = RadioLink::SpectrumFeed::instance ();
+  connect (feed, &RadioLink::SpectrumFeed::send, this, &RadioLinkTransceiver::feedSend);
+  connect (feed, &RadioLink::SpectrumFeed::tuneCarrier, this, &RadioLinkTransceiver::feedTuneCarrier);
+  connect (feed, &RadioLink::SpectrumFeed::txAttenuation, this, &RadioLinkTransceiver::feedTxAttenuation);
 }
 
 RadioLinkTransceiver::~RadioLinkTransceiver ()
@@ -97,6 +102,8 @@ int RadioLinkTransceiver::do_start ()
            , RadioLink::SpectrumFeed::instance (), &RadioLink::SpectrumFeed::received);
   connect (link_, &RadioLink::Link::passFinished
            , RadioLink::SpectrumFeed::instance (), &RadioLink::SpectrumFeed::passFinished);
+  connect (link_, &RadioLink::Link::transmitReport
+           , RadioLink::SpectrumFeed::instance (), &RadioLink::SpectrumFeed::transmitReport);
 
   linkThread_->start ();
   QMetaObject::invokeMethod (link_, "open", Qt::QueuedConnection);
@@ -201,13 +208,42 @@ void RadioLinkTransceiver::do_mode (MODE /*mode*/)
 void RadioLinkTransceiver::do_ptt (bool on)
 {
   CAT_TRACE (on);
-  if (on)
+  // Keying belongs to the Radio Node: it keys for a send request or a
+  // tuning carrier (see feedSend() and feedTuneCarrier()) and unkeys
+  // by itself. Unkeying from here means: stop, whatever is on the air.
+  if (!on && link_)
     {
-      // Keying belongs to the Radio Node and needs the Send operation
-      // (L2). Until that exists, say so instead of pretending to
-      // transmit.
-      throw error {tr ("Transmitting through the Radio Node is not available yet")};
+      auto * const link = link_;
+      QMetaObject::invokeMethod (link, [link] {link->stop ();}, Qt::QueuedConnection);
     }
+  update_PTT (on);
+}
+
+void RadioLinkTransceiver::feedSend (RadioLink::SendRequest const& request)
+{
+  if (!link_ || !started_) return;
+  auto * const link = link_;
+  QMetaObject::invokeMethod (link, [link, request] {link->send (request);}, Qt::QueuedConnection);
+}
+
+void RadioLinkTransceiver::feedTuneCarrier (bool on)
+{
+  if (!link_ || !started_) return;
+  auto const sequence = ++sequence_;
+  auto * const link = link_;
+  QMetaObject::invokeMethod (link, [link, on, sequence] {
+      link->tune (RadioLink::TuneType::carrier, on, sequence);
+    }, Qt::QueuedConnection);
+}
+
+void RadioLinkTransceiver::feedTxAttenuation (qreal attenuationDb)
+{
+  if (!link_ || !started_) return;
+  auto const sequence = ++sequence_;
+  auto * const link = link_;
+  QMetaObject::invokeMethod (link, [link, attenuationDb, sequence] {
+      link->setTxAttenuation (attenuationDb, sequence);
+    }, Qt::QueuedConnection);
 }
 
 void RadioLinkTransceiver::handleStatus (RadioLink::Status const&)
@@ -262,7 +298,8 @@ void RadioLinkTransceiver::apply (RadioLink::Status const& status)
     {
       update_rx_frequency (status.dialFrequency);
     }
-  update_PTT (status.transmitting);
+  // PTT is not taken from the status: wsjtx.exe follows its own
+  // request (see do_ptt()), and the Radio Node keys a little later.
   update_level (status.signalLevel);
   update_power (status.powerMw);
   update_swr (status.swrTimes100);

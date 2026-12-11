@@ -30,6 +30,9 @@ namespace RadioLink
     connect (node_, &Link::received, this, [this] (DecodedMessage const& message) {
         sendToAll (Wire::toText (Wire::decoded (message)));
       });
+    connect (node_, &Link::transmitReport, this, [this] (TransmitReport const& report) {
+        sendToAll (Wire::toText (Wire::transmitReport (report)));
+      });
     connect (node_, &Link::passFinished, this, [this] (DecodePassFinished const& pass) {
         sendToAll (Wire::toText (Wire::passFinished (pass)));
       });
@@ -79,6 +82,12 @@ namespace RadioLink
     Q_EMIT note (it->name + " disconnected");
     peers_.erase (it);
     socket->deleteLater ();
+    if (peers_.isEmpty ())
+      {
+        // Nobody is left who could end a tuning carrier. A message
+        // that is being sent runs to its end.
+        node_->tune (TuneType::carrier, false, ++sequence_);
+      }
   }
 
   void Service::handleText (QWebSocket * socket, QString const& text)
@@ -135,6 +144,34 @@ namespace RadioLink
         peer.pending.append (qMakePair (++sequence_, peer_sequence));
         Q_EMIT note (QString {"%1 setTuner %2"}.arg (peer.name).arg (on ? "on" : "off"));
         node_->setTuner (on, sequence_);
+      }
+    else if (op == Wire::Op::setTxAttenuation)
+      {
+        qreal attenuation {0.};
+        unsigned peer_sequence {0};
+        if (!Wire::toSetTxAttenuation (message, &attenuation, &peer_sequence))
+          {
+            refuse (socket, peer, "setTxAttenuation needs \"db\" (0 or more) and \"seq\" (a whole number)");
+            return;
+          }
+        peer.pending.append (qMakePair (++sequence_, peer_sequence));
+        node_->setTxAttenuation (attenuation, sequence_);
+      }
+    else if (op == Wire::Op::send)
+      {
+        SendRequest request;
+        if (!Wire::toSend (message, &request))
+          {
+            refuse (socket, peer, "send needs \"slotStartMs\", \"slotPeriodMs\", \"text\" and \"hz\" (a whole number)");
+            return;
+          }
+        Q_EMIT note (QString {"%1 send \"%2\" at %3 Hz"}.arg (peer.name, request.text).arg (request.offsetHz));
+        node_->send (request);
+      }
+    else if (op == Wire::Op::stop)
+      {
+        Q_EMIT note (peer.name + " stop");
+        node_->stop ();
       }
     else
       {

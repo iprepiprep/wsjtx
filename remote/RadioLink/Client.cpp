@@ -182,6 +182,11 @@ namespace RadioLink
         DecodedMessage decoded;
         if (Wire::toDecoded (message, &decoded)) Q_EMIT received (decoded);
       }
+    else if (op == Wire::Op::transmitReport)
+      {
+        TransmitReport report;
+        if (Wire::toTransmitReport (message, &report)) Q_EMIT transmitReport (report);
+      }
     else if (op == Wire::Op::passFinished)
       {
         DecodePassFinished pass;
@@ -260,10 +265,25 @@ namespace RadioLink
   //
   // operations that have no message yet (see Wire.hpp)
   //
-  void Client::send (SendRequest const&) {notCarried ("send");}
-  void Client::stop () {notCarried ("stop");}
+  void Client::send (SendRequest const& request)
+  {
+    if (ConnectionState::connected != connection_.state) return;
+    socket_->sendTextMessage (Wire::toText (Wire::send (request)));
+  }
+
+  void Client::stop ()
+  {
+    if (ConnectionState::connected != connection_.state) return;
+    socket_->sendTextMessage (Wire::toText (Wire::stop ()));
+  }
+
+  void Client::setTxAttenuation (qreal attenuationDb, unsigned sequenceNumber)
+  {
+    if (ConnectionState::connected != connection_.state) return;
+    socket_->sendTextMessage (Wire::toText (Wire::setTxAttenuation (attenuationDb, sequenceNumber)));
+  }
+
   void Client::setMode (Modes::Mode, unsigned) {notCarried ("setMode");}
-  void Client::setTxAttenuation (qreal, unsigned) {notCarried ("setTxAttenuation");}
   void Client::setListeningContext (ListeningContext const&) {notCarried ("setListeningContext");}
 
   void Client::notCarried (char const * operation)

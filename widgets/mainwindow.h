@@ -99,6 +99,7 @@ class RemoteBridge;
 #if defined (FEATURE_RADIO_LINK)
 #include "remote/RadioLink/Spectrum.hpp"
 #include "remote/RadioLink/Receive.hpp"
+#include "remote/RadioLink/Status.hpp"
 #endif
 class QTime;
 class WSPRBandHopping;
@@ -402,6 +403,7 @@ private slots:
   void radioNodeSpectrum (RadioLink::SpectrumRow const&); // waterfall and signal meter from the Radio Node
   void radioNodeDecoded (RadioLink::DecodedMessage const&);       // a message the Radio Node decoded
   void radioNodePassFinished (RadioLink::DecodePassFinished const&); // the Radio Node finished a decoder pass
+  void radioNodeTransmitReport (RadioLink::TransmitReport const&);   // the Radio Node reports on a transmission
 #endif
   void monitor (bool);
   void end_tuning ();
@@ -1012,6 +1014,8 @@ private:
   bool m_radioNodeRx = false;              // the rig is a Radio Node: no sound card here, spectrum rows instead
   QList<QByteArray> m_radioNodeLines;      // decoder output lines made from what the Radio Node sent, for readFromStdout()
   void radioNodeLine (RadioLink::Slot const&, QByteArray const& line);
+  void radioNodeTransmit ();               // asks the Radio Node for the transmission that starts now
+  void radioNodeSendMessage ();            // asks the Radio Node to send the current message in the current slot
 #endif
   PSKReporter m_psk_Reporter;
   DisplayManual m_manual;

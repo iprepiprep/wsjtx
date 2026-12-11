@@ -337,8 +337,11 @@ if (FEATURE_RADIO_LINK)
     remote/RadioLink/Node.cpp
     remote/RadioLink/Receiver.cpp
     remote/RadioLink/Decoder.cpp
+    remote/RadioLink/Transmitter.cpp
     Detector/Detector.cpp       # with Audio/soundin.cpp: the receive audio, as in wsjtx
     Audio/soundin.cpp
+    Modulator/Modulator.cpp     # with Audio/soundout.cpp: the transmit audio, as in wsjtx
+    Audio/soundout.cpp
     remote/RadioLink/Service.cpp
     remote/RadioLink/ModemState.cpp
     getfile.cpp                 # gran (), which rig control in wsjt_qt uses

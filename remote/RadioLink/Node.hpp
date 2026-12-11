@@ -16,6 +16,7 @@ namespace RadioLink
 {
   class Receiver;
   class Decoder;
+  class Transmitter;
 
   /**
    * @ingroup radiolink
@@ -28,9 +29,24 @@ namespace RadioLink
    *
    * Carried out so far: setFrequency(), statusChanged(), tuning with
    * the antenna tuner and, when a receiver is given, spectrum() and
-   * (with a decoder) received() and passFinished(). The other
-   * operations towards the radio have no effect yet. The Radio Node
-   * does not key the radio yet.
+   * (with a decoder) received() and passFinished(). With a transmitter
+   * also send(), stop(), tuning with a carrier and
+   * setTxAttenuation(); what happens to a transmission is told with
+   * transmitReport(). The other
+   * operations towards the radio have no effect yet.
+   *
+   * Transmitting. The Radio Node keys the radio only for a send
+   * request or a tuning carrier, and unkeys it by itself:
+   * - a message is refused when its slot is more than three quarters
+   *   gone, when the radio is not under control or when there is no
+   *   audio output;
+   * - the audio of a message ends 13.2 s into its slot, where the
+   *   signal of FT8 ends, and the radio is unkeyed 0.2 s later;
+   * - a tuning carrier ends after 30 s, and when the last wsjtx.exe
+   *   disconnects;
+   * - when control of the radio is lost the audio stops.
+   * The high-SWR stop, the sub-band limit and the transmit inhibit of
+   * remote/doc/SAD.md are not built yet.
    *
    * open() takes control of the radio and close() gives it up. When
    * the radio cannot be reached, or control of it is lost, the status
@@ -60,10 +76,13 @@ namespace RadioLink
      * none. Its messages are given out as received() and
      * passFinished(). It needs a receiver, runs between open() and
      * close() and must outlive the node.
+     * @param transmitter The transmit audio, or null when there is
+     * none: every transmission is then refused. It must outlive the node.
      * @param parent Owner of the object.
      */
     Node (TransceiverFactory * factory, TransceiverFactory::ParameterPack const& rig
-          , Receiver * receiver = nullptr, Decoder * decoder = nullptr, QObject * parent = nullptr);
+          , Receiver * receiver = nullptr, Decoder * decoder = nullptr
+          , Transmitter * transmitter = nullptr, QObject * parent = nullptr);
     ~Node () override;
 
     /** @brief The latest status, as last given by statusChanged(). */
@@ -109,10 +128,29 @@ namespace RadioLink
     void notCarriedOut (char const * operation);
     bool answerWithoutRig (unsigned sequenceNumber); // true when there is no control of the radio
 
+    // transmitting
+    enum class Tx {idle, message, carrier};
+    QString cannotTransmit () const;                // empty when the radio can be keyed
+    void refuse (TransmitReport report, TransmitCause cause, QString const& why);
+    void key (bool on);
+    void proceed ();                                // the next step of starting a transmission
+    void endTransmission (TransmitOutcome outcome, TransmitCause cause);
+    void report (TransmitOutcome outcome, TransmitCause cause, bool late = false);
+
     TransceiverFactory * factory_;
     TransceiverFactory::ParameterPack rigParameters_;
     Receiver * receiver_;         // null when there is no receive audio
     Decoder * decoder_;           // null when nothing is decoded
+    Transmitter * transmitter_;   // null when nothing can be transmitted
+    Tx tx_;                       // what is being transmitted
+    bool txKeyed_;                // the radio was keyed for it
+    bool txAudio_;                // its audio was started
+    int txRun_;                   // the transmitter's number of its audio
+    TransmitReport txReport_;     // what is reported about it
+    int lastOffsetHz_;            // of the latest message, used for a tuning carrier
+    QTimer * txStartTimer_;       // to the next step of starting
+    QTimer * txLimitTimer_;       // to the latest end
+    QTimer * txTailTimer_;        // from the end of the audio to unkeying
     quint64 instance_;
     QThread rigThread_;
     QTimer * retryTimer_;

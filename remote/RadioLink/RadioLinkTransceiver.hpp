@@ -29,11 +29,14 @@ class QThread;
  * - loss of the link and loss of the radio at the Radio Node, both
  *   reported as a rig failure.
  *
- * Not carried yet: the mode of the radio, the antenna tuner, a
- * separate transmit frequency (use Split Operation "None") and
- * transmitting. A request to key the radio is refused with an error,
- * because transmitting through the split needs the Send operation
- * (L2), which is not built.
+ * Not carried yet: the mode of the radio and a separate transmit
+ * frequency (use Split Operation "None").
+ *
+ * Transmitting. The Radio Node keys the radio itself when it is asked
+ * to send a message or a tuning carrier, which the main window does
+ * through RadioLink::SpectrumFeed. So a request from rig control to
+ * key the radio is only noted here, and a request to unkey it tells
+ * the Radio Node to stop whatever it is transmitting.
  *
  * A frequency that wsjtx.exe sets is shown at once. The Radio Node's
  * answer to that command then decides what is shown (rule 4: WSJT-X
@@ -88,6 +91,9 @@ private:
   void handleStatus (RadioLink::Status const&);
   void handleConnection (RadioLink::ConnectionStatus const&);
   void apply (RadioLink::Status const&);
+  void feedSend (RadioLink::SendRequest const&);
+  void feedTuneCarrier (bool on);
+  void feedTxAttenuation (qreal attenuationDb);
   void closeLink ();
 
   QString address_;
