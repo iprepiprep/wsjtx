@@ -262,6 +262,34 @@ void RadioLinkTransceiver::apply (RadioLink::Status const& status)
   update_level (status.signalLevel);
   update_power (status.powerMw);
   update_swr (status.swrTimes100);
-  // The ALC reading and the antenna tuner are not passed on: rig
-  // control here has no place for them yet.
+#if defined (FEATURE_AUTO_ATU)
+  update_capabilities (status.tunerTuneCapable, status.tunerSwitchCapable);
+  update_tuner (status.tunerOn);
+  update_atu_tuning (status.tunerTuning);
+#endif
+  // The ALC reading is not passed on: rig control here has no place for it yet.
 }
+
+void RadioLinkTransceiver::do_tune (bool on)
+{
+  // What rig control does with this for a local radio: start a tune
+  // cycle of the antenna tuner (the ATU button).
+  CAT_TRACE (on);
+  if (!link_) return;
+  auto const sequence = ++sequence_;
+  auto * const link = link_;
+  QMetaObject::invokeMethod (link, [link, on, sequence] {
+      link->tune (RadioLink::TuneType::antennaTuner, on, sequence);
+    }, Qt::QueuedConnection);
+}
+
+#if defined (FEATURE_AUTO_ATU)
+void RadioLinkTransceiver::do_set_tuner (bool on)
+{
+  CAT_TRACE (on);
+  if (!link_) return;
+  auto const sequence = ++sequence_;
+  auto * const link = link_;
+  QMetaObject::invokeMethod (link, [link, on, sequence] {link->setTuner (on, sequence);}, Qt::QueuedConnection);
+}
+#endif

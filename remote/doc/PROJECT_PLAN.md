@@ -1,6 +1,6 @@
 # Project Plan — WSJT-X Remote Web UI
 
-> **Port status.** These documents were written for the WS fork (WSJT-X Improved 3.2.0), where the features below were first built. They are carried over here as the design for porting those features into this repository one step at a time. Ported so far, each behind a CMake option that is ON by default: the browser UI of SAD Part 1 (`FEATURE_REMOTE_WEB_UI`) and the first slice of the split of SAD Part 2, the dial frequency through `rig.exe` (`FEATURE_RADIO_LINK`). The antenna-tuner (ATU) control is ported as well, behind `FEATURE_AUTO_ATU`. Not ported: the ALC reading, which needs rig-control additions that exist only in the WS fork.
+> **Port status.** These documents were written for the WS fork (WSJT-X Improved 3.2.0), where the features below were first built. They are carried over here as the design for porting those features into this repository one step at a time. Ported so far, each behind a CMake option that is ON by default: the browser UI of SAD Part 1 (`FEATURE_REMOTE_WEB_UI`) and the first slices of the split of SAD Part 2 (`FEATURE_RADIO_LINK`): through `rig.exe` the dial frequency, the antenna tuner, the waterfall and the signal meter. The round trip time of the link is shown in the status bar (`FEATURE_LINK_LATENCY`). See the progress tracker below for what is and is not built. The antenna-tuner (ATU) control is ported as well, behind `FEATURE_AUTO_ATU`. Not ported: the ALC reading, which needs rig-control additions that exist only in the WS fork.
 
 ## Goal
 Deliver the remote browser UI from [URS.md](URS.md) using the in-process architecture in [SAD.md](SAD.md), built as thin, independently shippable phases — each usable on its own and lower-risk than one large change.
@@ -29,37 +29,42 @@ One vertical slice at a time: observe a little more live state, add a little mor
 - **Non-interference** — streaming and control must never perturb decode timing or the local UI.
 
 ## Progress tracker
-UI features (excluding the top menu). `[x]` = wired to wsjtx.exe / working in this repository, `[ ]` = not yet. All items start unchecked here; several were already working in the WS fork and are marked "(WS)".
+Last updated 2026-12-11. Two parts: the browser UI (SAD Part 1) and the remote rig (SAD Part 2).
+
+`[x]` = built in this repository, `[ ]` = not yet. "(checked)" means it was also run and seen working here; an `[x]` without it was carried over from the WS fork, where it worked, and has not been run again here. Nothing has been tried with a real radio or a real browser yet, except where noted.
+
+### Browser UI (`FEATURE_REMOTE_WEB_UI`)
+UI features of the page, excluding the top menu.
 
 **Status bar**
-- [ ] Tx/Rx status (WS)
-- [ ] Rx / decode progress bar (WS)
-- [ ] Mode label (WS)
-- [ ] Decode count (WS)
-- [ ] Last Tx message (WS)
-- [ ] T/R countdown · watchdog (WS)
+- [x] Tx/Rx status (checked)
+- [x] Rx / decode progress bar
+- [x] Mode label
+- [x] Decode count
+- [x] Last Tx message
+- [x] T/R countdown · watchdog
 
 **Decode panes**
-- [ ] Band Activity list (WS)
-- [ ] Rx Frequency list (WS)
-- [ ] Decode highlighting (WS: CQ done client-side; worked-before pending)
+- [x] Band Activity list (checked)
+- [x] Rx Frequency list
+- [x] Decode highlighting (CQ done client-side; worked-before pending)
 
 **Waterfall**
-- [ ] Spectrum / waterfall display (WS)
-- [ ] Waterfall controls (palette, gain/zero, bins, start, avg, flatten/ref) (WS)
+- [x] Spectrum / waterfall display (checked)
+- [x] Waterfall controls (palette, gain/zero, bins, start, avg, flatten/ref)
 
 **Band / mode**
-- [ ] Band change buttons (WS)
-- [ ] Signal strength bar (Rx meter) (WS)
-- [ ] Band selector + rig status (WS)
-- [ ] Mode buttons (FT8 / FT4 / Q65 / …) (WS)
+- [x] Band change buttons (checked)
+- [x] Signal strength bar (Rx meter)
+- [x] Band selector + rig status
+- [x] Mode buttons (FT8 / FT4 / Q65 / …)
 - [ ] Noise blanker
 
 **Dial / QSO / clock**
-- [ ] Dial frequency (WS)
-- [ ] UTC clock (WS)
-- [ ] DX Call / DX Grid (WS)
-- [ ] Azimuth / distance (WS)
+- [x] Dial frequency (checked)
+- [x] UTC clock
+- [x] DX Call / DX Grid
+- [x] Azimuth / distance
 - [ ] Lookup / Add / Ignore
 
 **Tx audio**
@@ -77,6 +82,7 @@ UI features (excluding the top menu). `[x]` = wired to wsjtx.exe / working in th
 **Actions**
 - [ ] Enable Tx / Halt Tx
 - [ ] Tune
+- [x] Antenna tuner: on/off and tune cycle (`FEATURE_AUTO_ATU`) (checked)
 - [ ] Monitor
 - [ ] Decode
 - [ ] Log QSO
@@ -84,4 +90,74 @@ UI features (excluding the top menu). `[x]` = wired to wsjtx.exe / working in th
 
 **Power**
 - [ ] Tx power
+- [ ] ALC meter (not ported from WS)
 
+**Access**
+- [ ] Encrypted transport
+- [ ] Authentication
+- [ ] Off by default, with a setting to switch it on (it is always on when built in)
+- [ ] One controller / many observers
+
+**Tests**
+- [ ] The WS browser test scripts
+
+### Remote rig (`FEATURE_RADIO_LINK`): wsjtx.exe ↔ rig.exe
+The operations are those of the radio link in SAD Part 2 (L1 to L7).
+
+**L7 Connection**
+- [x] Connect, greeting with version check, reconnect after a loss (checked)
+- [x] Link watch with round trip time (checked)
+- [x] Round trip time in the status bar of wsjtx (`FEATURE_LINK_LATENCY`) (checked, on one PC only)
+- [ ] Authentication
+- [ ] Encryption
+- [ ] One wsjtx.exe at a time
+
+**L3 Rig commands**
+- [x] Dial frequency (checked; reported working with the FT-710)
+- [x] Antenna tuner on/off (checked with Hamlib's dummy radio)
+- [x] Antenna tuner tune cycle (checked with Hamlib's dummy radio)
+- [ ] Tune with a carrier (needs L2)
+- [ ] Mode
+- [ ] Tx power
+- [ ] Split / separate transmit frequency
+
+**L4 Status**
+- [x] Radio online or not, with the reason (checked)
+- [x] Dial frequency, PTT state, S-meter, power, SWR
+- [x] Antenna tuner state and capabilities (checked with Hamlib's dummy radio)
+- [ ] ALC
+- [ ] Mode of the radio
+- [ ] Clock state of the Radio PC
+- [ ] Transmit reports
+
+**L6 Spectrum**
+- [x] Receive audio from a sound card of the Radio PC (checked; reported working with the FT-710)
+- [x] Waterfall rows to wsjtx (checked; reported working with the FT-710)
+- [x] Signal meter level and peak (checked)
+- [x] Rows left out on a slow link
+- [ ] Yellow spectrum curve in "Cumulative" mode
+- [ ] Row timing for modes other than FT8
+
+**L1 Receive**
+- [ ] Decoder in rig.exe
+- [ ] Decoded messages to wsjtx (Band Activity stays empty until then)
+
+**L5 Listening context**
+- [ ] Own call, DX call, QSO progress, offsets to rig.exe
+
+**L2 Send**
+- [ ] Encoder, modulator and slot timing in rig.exe
+- [ ] Keying the radio
+- [ ] Transmit audio to a sound card of the Radio PC (the device is read and checked, nothing is played)
+
+**Settings in wsjtx with the rig "Radio Node (rig.exe)"**
+- [x] Sound card section greyed out (checked)
+- [x] PTT, transmit audio source, mode, split, rig data and Hamlib update greyed out (checked)
+
+**rig.exe**
+- [x] Radio settings from a settings file of wsjtx (`--settings`) (checked)
+- [x] Audio devices from the settings file or `--audio-in` / `--audio-out`, `--list-audio` (checked)
+- [x] `deploy.bat` copies the programs and `rig-ft10.ini` to the other PC (checked to a local folder)
+
+**Tests**
+- [ ] The WS radio link test scripts

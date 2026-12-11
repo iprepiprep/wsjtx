@@ -235,14 +235,24 @@ namespace RadioLink
     socket_->sendTextMessage (Wire::toText (Wire::setFrequency (dialFrequency, sequenceNumber)));
   }
 
+  void Client::tune (TuneType type, bool on, unsigned sequenceNumber)
+  {
+    if (ConnectionState::connected != connection_.state) return;
+    socket_->sendTextMessage (Wire::toText (Wire::tune (type, on, sequenceNumber)));
+  }
+
+  void Client::setTuner (bool on, unsigned sequenceNumber)
+  {
+    if (ConnectionState::connected != connection_.state) return;
+    socket_->sendTextMessage (Wire::toText (Wire::setTuner (on, sequenceNumber)));
+  }
+
   //
   // operations that have no message yet (see Wire.hpp)
   //
   void Client::send (SendRequest const&) {notCarried ("send");}
   void Client::stop () {notCarried ("stop");}
-  void Client::tune (TuneType, bool, unsigned) {notCarried ("tune");}
   void Client::setMode (Modes::Mode, unsigned) {notCarried ("setMode");}
-  void Client::setTuner (bool, unsigned) {notCarried ("setTuner");}
   void Client::setTxAttenuation (qreal, unsigned) {notCarried ("setTxAttenuation");}
   void Client::setListeningContext (ListeningContext const&) {notCarried ("setListeningContext");}
 

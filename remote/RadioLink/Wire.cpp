@@ -146,6 +146,48 @@ namespace RadioLink
       return true;
     }
 
+    QJsonObject tune (TuneType type, bool on, unsigned sequenceNumber)
+    {
+      QJsonObject message;
+      message["op"] = Op::tune;
+      message["type"] = TuneType::antennaTuner == type ? "antennaTuner" : "carrier";
+      message["on"] = on;
+      message["seq"] = static_cast<double> (sequenceNumber);
+      return message;
+    }
+
+    bool toTune (QJsonObject const& message, TuneType * type, bool * on, unsigned * sequenceNumber)
+    {
+      auto const kind = message.value ("type").toString ();
+      if (!message.value ("on").isBool () || !to_unsigned (message.value ("seq"), sequenceNumber)
+          || ("antennaTuner" != kind && "carrier" != kind))
+        {
+          return false;
+        }
+      *type = "antennaTuner" == kind ? TuneType::antennaTuner : TuneType::carrier;
+      *on = message.value ("on").toBool ();
+      return true;
+    }
+
+    QJsonObject setTuner (bool on, unsigned sequenceNumber)
+    {
+      QJsonObject message;
+      message["op"] = Op::setTuner;
+      message["on"] = on;
+      message["seq"] = static_cast<double> (sequenceNumber);
+      return message;
+    }
+
+    bool toSetTuner (QJsonObject const& message, bool * on, unsigned * sequenceNumber)
+    {
+      if (!message.value ("on").isBool () || !to_unsigned (message.value ("seq"), sequenceNumber))
+        {
+          return false;
+        }
+      *on = message.value ("on").toBool ();
+      return true;
+    }
+
     QJsonObject error (QString const& text)
     {
       QJsonObject message;

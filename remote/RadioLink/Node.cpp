@@ -132,6 +132,9 @@ namespace RadioLink
     // which leaves the mode of the radio alone.
     wanted_state_.online (state.online ());
     wanted_state_.frequency (state.frequency ());
+#if defined (FEATURE_AUTO_ATU)
+    wanted_state_.tuner (state.tuner ());
+#endif
 
     auto const came_online = state.online () && !status_.rigOnline;
 
@@ -193,14 +196,54 @@ namespace RadioLink
     Q_EMIT setRig (wanted_state_, sequenceNumber);
   }
 
+  bool Node::answerWithoutRig (unsigned sequenceNumber)
+  {
+    lastSequence_ = sequenceNumber;
+    if (rig_) return false;
+    // No control of the radio. Answer all the same, so that the
+    // sender sees its command was dealt with and what the state is.
+    status_.commandSequence = sequenceNumber;
+    Q_EMIT statusChanged (status_);
+    return true;
+  }
+
+  void Node::tune (TuneType type, bool on, unsigned sequenceNumber)
+  {
+    if (TuneType::antennaTuner != type)
+      {
+        // a tuning carrier needs the modulator and keying, which are not here yet
+        answerWithoutRig (sequenceNumber);
+        notCarriedOut ("tune with a carrier");
+        return;
+      }
+    if (answerWithoutRig (sequenceNumber)) return;
+    // as the ATU button of wsjtx.exe does for a local radio: rig
+    // control starts a tune cycle when this goes from off to on
+    wanted_state_.online (true);
+    wanted_state_.tune (on);
+    Q_EMIT setRig (wanted_state_, sequenceNumber);
+  }
+
+  void Node::setTuner (bool on, unsigned sequenceNumber)
+  {
+#if defined (FEATURE_AUTO_ATU)
+    if (answerWithoutRig (sequenceNumber)) return;
+    wanted_state_.online (true);
+    wanted_state_.tuner (on);
+    Q_EMIT setRig (wanted_state_, sequenceNumber);
+#else
+    Q_UNUSED (on);
+    answerWithoutRig (sequenceNumber);
+    notCarriedOut ("setTuner");
+#endif
+  }
+
   //
   // operations that are not carried out yet
   //
   void Node::send (SendRequest const&) {notCarriedOut ("send");}
   void Node::stop () {notCarriedOut ("stop");}
-  void Node::tune (TuneType, bool, unsigned) {notCarriedOut ("tune");}
   void Node::setMode (Modes::Mode, unsigned) {notCarriedOut ("setMode");}
-  void Node::setTuner (bool, unsigned) {notCarriedOut ("setTuner");}
   void Node::setTxAttenuation (qreal, unsigned) {notCarriedOut ("setTxAttenuation");}
   void Node::setListeningContext (ListeningContext const&) {notCarriedOut ("setListeningContext");}
 

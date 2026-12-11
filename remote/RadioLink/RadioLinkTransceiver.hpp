@@ -79,6 +79,10 @@ protected:
   void do_tx_frequency (Frequency, MODE, bool no_ignore) override;
   void do_mode (MODE) override;
   void do_ptt (bool on) override;
+  void do_tune (bool on) override;
+#if defined (FEATURE_AUTO_ATU)
+  void do_set_tuner (bool on) override;
+#endif
 
 private:
   void handleStatus (RadioLink::Status const&);

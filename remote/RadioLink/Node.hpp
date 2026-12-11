@@ -101,6 +101,7 @@ namespace RadioLink
     void handleRigUpdate (Transceiver::TransceiverState const& state, unsigned sequenceNumber);
     void handleRigFailure (QString const& reason);
     void notCarriedOut (char const * operation);
+    bool answerWithoutRig (unsigned sequenceNumber); // true when there is no control of the radio
 
     TransceiverFactory * factory_;
     TransceiverFactory::ParameterPack rigParameters_;

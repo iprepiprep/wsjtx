@@ -101,6 +101,34 @@ namespace RadioLink
         Q_EMIT note (QString {"%1 setFrequency %2 Hz"}.arg (peer.name).arg (dial_frequency));
         node_->setFrequency (dial_frequency, sequence_);
       }
+    else if (op == Wire::Op::tune)
+      {
+        TuneType type {TuneType::carrier};
+        bool on {false};
+        unsigned peer_sequence {0};
+        if (!Wire::toTune (message, &type, &on, &peer_sequence))
+          {
+            refuse (socket, peer, "tune needs \"type\" (\"carrier\" or \"antennaTuner\"), \"on\" (true or false) and \"seq\" (a whole number)");
+            return;
+          }
+        peer.pending.append (qMakePair (++sequence_, peer_sequence));
+        Q_EMIT note (QString {"%1 tune %2 %3"}.arg (peer.name)
+                     .arg (TuneType::antennaTuner == type ? "antennaTuner" : "carrier").arg (on ? "on" : "off"));
+        node_->tune (type, on, sequence_);
+      }
+    else if (op == Wire::Op::setTuner)
+      {
+        bool on {false};
+        unsigned peer_sequence {0};
+        if (!Wire::toSetTuner (message, &on, &peer_sequence))
+          {
+            refuse (socket, peer, "setTuner needs \"on\" (true or false) and \"seq\" (a whole number)");
+            return;
+          }
+        peer.pending.append (qMakePair (++sequence_, peer_sequence));
+        Q_EMIT note (QString {"%1 setTuner %2"}.arg (peer.name).arg (on ? "on" : "off"));
+        node_->setTuner (on, sequence_);
+      }
     else
       {
         refuse (socket, peer, QString {"unknown operation \"%1\""}.arg (op));

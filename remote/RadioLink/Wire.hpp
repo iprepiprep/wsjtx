@@ -8,6 +8,7 @@
 #include "Radio.hpp"
 #include "Status.hpp"
 #include "Spectrum.hpp"
+#include "RigCommands.hpp"
 
 /**
  * @file
@@ -27,7 +28,9 @@
  * | hello        | rig.exe to wsjtx.exe | protocol, nodeInstance                 | L7, sent once after connecting    |
  * | status       | rig.exe to wsjtx.exe | seq and the members of RadioLink::Status | L4 RadioLink::Link::statusChanged() |
  * | setFrequency | wsjtx.exe to rig.exe | hz, seq                                | L3 RadioLink::Link::setFrequency() |
- * | error        | rig.exe to wsjtx.exe | text                                   | a message rig.exe could not act on |
+ * | tune         | wsjtx.exe to rig.exe | type ("carrier" or "antennaTuner"), on, seq | L3 RadioLink::Link::tune()   |
+ * | setTuner     | wsjtx.exe to rig.exe | on, seq                                | L3 RadioLink::Link::setTuner()    |
+ * | error        | rig.exe to wsjtx.exe | text                                  | a message rig.exe could not act on |
  * | (binary)     | rig.exe to wsjtx.exe | see below                              | L6 RadioLink::Link::spectrum()    |
  *
  * "seq" is the sequence number of a rig command. Each connection
@@ -71,7 +74,7 @@ namespace RadioLink
   namespace Wire
   {
     /** @brief Version of the message set. Both ends must use the same one. */
-    constexpr int protocolVersion {2};
+    constexpr int protocolVersion {3};
 
     /** @brief TCP port rig.exe listens on unless told otherwise. */
     constexpr quint16 defaultPort {2242};
@@ -82,6 +85,8 @@ namespace RadioLink
       char const * const hello {"hello"};
       char const * const status {"status"};
       char const * const setFrequency {"setFrequency"};
+      char const * const tune {"tune"};
+      char const * const setTuner {"setTuner"};
       char const * const error {"error"};
     }
 
@@ -136,6 +141,25 @@ namespace RadioLink
      * out of range.
      */
     bool toSetFrequency (QJsonObject const& message, Radio::Frequency * dialFrequency, unsigned * sequenceNumber);
+
+    /** @brief The message for RadioLink::Link::tune(). */
+    QJsonObject tune (TuneType type, bool on, unsigned sequenceNumber);
+
+    /**
+     * @brief Read a tune message.
+     * @return False when a member is missing, has the wrong type or is
+     * not a known kind of tuning.
+     */
+    bool toTune (QJsonObject const& message, TuneType * type, bool * on, unsigned * sequenceNumber);
+
+    /** @brief The message for RadioLink::Link::setTuner(). */
+    QJsonObject setTuner (bool on, unsigned sequenceNumber);
+
+    /**
+     * @brief Read a setTuner message.
+     * @return False when a member is missing or has the wrong type.
+     */
+    bool toSetTuner (QJsonObject const& message, bool * on, unsigned * sequenceNumber);
 
     /**
      * @brief The message rig.exe answers with when it cannot act on a message.
