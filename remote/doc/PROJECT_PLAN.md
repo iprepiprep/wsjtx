@@ -155,7 +155,11 @@ The operations are those of the radio link in SAD Part 2 (L1 to L7).
 - [x] A changed message replaces the one being sent (checked at rig.exe)
 - [x] A request that comes too late in its slot is refused (checked)
 - [ ] Modes other than FT8, Fox and SuperFox
-- [ ] High-SWR stop, sub-band limit and transmit inhibit at the Radio PC
+- [x] High-SWR stop at the Radio PC: a message is ended above `SwrLimit` (2.5 unless set, as "Halt Tx when SWR > 2.5" of wsjtx; a tuning carrier is left alone) (checked with a made-up reading; Hamlib's dummy radio reports no SWR, so not yet with a real one)
+- [x] Sub-band limit at the Radio PC: `TxRanges` in MHz, the amateur bands unless set (checked with Hamlib's dummy radio)
+- [x] Transmit inhibit at the Radio PC: `TxInhibit=true`, `--inhibit-tx`, or the file `tx-inhibit` in the folder of rig.exe while it runs (checked)
+- [x] wsjtx switches Enable Tx and Tune off and shows a warning when the protection acted (checked for Tune with the inhibit)
+- [ ] The transmit inhibit of the WS fork (hold requests from a KEY agent over UDP)
 - [ ] wsjtx ends its transmit display on the report of rig.exe (it now runs to the end of its own timing)
 
 **Settings in wsjtx with the rig "Radio Node (rig.exe)"**
@@ -165,6 +169,7 @@ The operations are those of the radio link in SAD Part 2 (L1 to L7).
 **rig.exe**
 - [x] Radio settings from a settings file of wsjtx (`--settings`) (checked)
 - [x] Audio devices from the settings file or `--audio-in` / `--audio-out`, `--list-audio` (checked)
+- [x] Protection settings in the group `[RadioNode]` of the settings file: `SwrLimit`, `TxRanges`, `TxInhibit`; rig.exe does not start when one cannot be read (checked)
 - [x] A recording in place of the audio input, for trying things out without a radio (`--audio-file`) (checked)
 - [x] `deploy.bat` copies the programs and `rig-ft10.ini` to the other PC (checked to a local folder)
 

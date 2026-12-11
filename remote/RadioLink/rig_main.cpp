@@ -8,7 +8,8 @@
 // Built so far: control of the radio's dial frequency and antenna
 // tuner, reporting of the radio's state, the spectrum of the receive
 // audio for the waterfall and the signal meter of wsjtx.exe, and the
-// decoder and transmitting (both FT8 only).
+// decoder and transmitting (both FT8 only), with the protection of
+// the radio: high-SWR stop, sub-band limit and transmit inhibit.
 //
 // The radio is the one set up in wsjtx.exe on the same PC: rig.exe reads
 // the radio settings from the settings file of wsjtx.exe (or from the
@@ -109,6 +110,72 @@ namespace
     return rig;
   }
 
+  // Where a signal may be when the settings do not say: the amateur
+  // bands from 2200 m to 23 cm, each as wide as it is anywhere in the world.
+  char const * const default_tx_ranges {
+    "0.1357-0.1378, 0.472-0.479, 1.8-2.0, 3.5-4.0, 5.25-5.45, 7.0-7.3, 10.1-10.15, 14.0-14.35"
+    ", 18.068-18.168, 21.0-21.45, 24.89-24.99, 28.0-29.7, 50-54, 70-70.5, 144-148, 219-225"
+    ", 420-450, 902-928, 1240-1300"};
+
+  // "14.0-14.35, 7.0-7.3" (MHz) as ranges in Hz. False when it cannot be read.
+  bool parse_tx_ranges (QString const& text, QList<RadioLink::Protection::Range> * ranges)
+  {
+    ranges->clear ();
+    for (auto const& item : text.split (',', Qt::SkipEmptyParts))
+      {
+        auto const ends = item.trimmed ().split ('-');
+        auto ok_low = false, ok_high = false;
+        auto const low = 2 == ends.size () ? ends[0].trimmed ().toDouble (&ok_low) : 0.;
+        auto const high = 2 == ends.size () ? ends[1].trimmed ().toDouble (&ok_high) : 0.;
+        if (!ok_low || !ok_high || low < 0. || high <= low || high > 1e6) return false;
+        ranges->append ({static_cast<Radio::Frequency> (low * 1e6 + .5), static_cast<Radio::Frequency> (high * 1e6 + .5)});
+      }
+    return !ranges->isEmpty ();
+  }
+
+  // The protection of the radio, from the group [RadioNode] of the
+  // settings file. wsjtx.exe does not use that group and leaves it alone.
+  //   SwrLimit=2.5            the high-SWR stop; 0 for none
+  //   TxRanges=14.0-14.35, 7.0-7.3   where a signal may be, in MHz; "any" for no limit
+  //   TxInhibit=true          nothing is transmitted
+  // False, with the reason, when a value cannot be read: rig.exe then
+  // does not start, so that a slip of the pen does not switch protection off.
+  bool read_protection (QString const& path, RadioLink::Protection * protection, QString * ranges_text, QString * why)
+  {
+    QSettings settings {path, QSettings::IniFormat};
+    settings.beginGroup ("RadioNode");
+
+    auto ok = false;
+    auto const swr = settings.value ("SwrLimit", 2.5).toDouble (&ok);
+    if (!ok || swr < 0. || (swr > 0. && swr < 1.) || swr > 100.)
+      {
+        *why = "SwrLimit must be 0 (no high-SWR stop) or an SWR from 1.0";
+        return false;
+      }
+    protection->swrLimitTimes100 = static_cast<unsigned> (swr * 100. + .5);
+
+    // a list with commas is read as several values
+    *ranges_text = settings.value ("TxRanges", default_tx_ranges).toStringList ().join (", ").simplified ();
+    if (!ranges_text->compare ("any", Qt::CaseInsensitive))
+      {
+        protection->txRanges.clear ();
+      }
+    else if (!parse_tx_ranges (*ranges_text, &protection->txRanges))
+      {
+        *why = "TxRanges must be \"any\" or ranges in MHz such as 14.0-14.35, 7.0-7.3";
+        return false;
+      }
+
+    auto const inhibit = settings.value ("TxInhibit", false).toString ().trimmed ().toLower ();
+    if ("true" != inhibit && "false" != inhibit && "1" != inhibit && "0" != inhibit)
+      {
+        *why = "TxInhibit must be true or false";
+        return false;
+      }
+    protection->inhibit = "true" == inhibit || "1" == inhibit;
+    return true;
+  }
+
   // An audio device as wsjtx.exe saves it (Configuration::impl::write_settings ()):
   // the input under "SoundInName" and "AudioInputChannel", the output
   // under "SoundOutName" and "AudioOutputChannel".
@@ -207,6 +274,10 @@ int main (int argc, char * argv[])
             "an audio input. It is played once in every slot."
           , "file"};
       parser.addOption (audio_file_option);
+      QCommandLineOption inhibit_option {"inhibit-tx"
+          , "Transmit nothing, whatever wsjtx.exe asks for. The same as TxInhibit=true in "
+            "the group [RadioNode] of the settings."};
+      parser.addOption (inhibit_option);
       QCommandLineOption list_audio_option {"list-audio", "List the names of the audio inputs and outputs of this PC, then exit."};
       parser.addOption (list_audio_option);
       QCommandLineOption verbose_option {"verbose", "Also show the informational messages of rig control."};
@@ -268,7 +339,22 @@ int main (int argc, char * argv[])
       auto const settings_path = parser.isSet (settings_option)
         ? QFileInfo {parser.value (settings_option)}.absoluteFilePath ()
         : ws_settings_path ();
-      auto const radio = read_radio_settings (settings_path);
+      auto radio = read_radio_settings (settings_path);
+      RadioLink::Protection protection;
+      QString tx_ranges_text;
+      {
+        QString why;
+        if (!read_protection (settings_path, &protection, &tx_ranges_text, &why))
+          {
+            std::cerr << "rig: [RadioNode] in " << QDir::toNativeSeparators (settings_path).toStdString ()
+                      << ": " << why.toStdString () << std::endl;
+            return 2;
+          }
+      }
+      if (parser.isSet (inhibit_option)) protection.inhibit = true;
+      // the high-SWR stop needs the SWR readings of the radio
+      auto const swr_asked_for = !(radio.poll_interval & do__pwr) && protection.swrLimitTimes100;
+      if (swr_asked_for) radio.poll_interval |= do__pwr;
 
       say (QString {"rig %1 - WSJT-X Radio Node"}.arg (application.applicationVersion ()));
       say (QString {"radio settings: %1"}.arg (QDir::toNativeSeparators (settings_path))
@@ -357,7 +443,22 @@ int main (int argc, char * argv[])
         }
       RadioLink::Transmitter transmitter {audio_out_device, audio_out_channel};
 
+      // the protection of the radio
+      QDir {}.mkpath (decoder_dir.absolutePath ()); // so that the file can be put there
+      protection.inhibitFile = decoder_dir.absoluteFilePath ("tx-inhibit");
+      say (protection.swrLimitTimes100
+           ? QString {"protection: a message is ended when the radio reports an SWR above %1%2"}
+               .arg (protection.swrLimitTimes100 / 100., 0, 'f', 1)
+               .arg (swr_asked_for ? " (power and SWR readings switched on for it)" : "")
+           : QString {"protection: no high-SWR stop (SwrLimit=0)"});
+      say (protection.txRanges.isEmpty ()
+           ? QString {"protection: no sub-band limit (TxRanges=any)"}
+           : QString {"protection: transmitting only in %1 MHz"}.arg (tx_ranges_text));
+      say (QString {"protection: transmit inhibit %1; it is also on while the file %2 exists"}
+           .arg (protection.inhibit ? "on" : "off", QDir::toNativeSeparators (protection.inhibitFile)));
+
       RadioLink::Node node {&factory, radio, &receiver, have_audio ? &decoder : nullptr, &transmitter};
+      node.setProtection (protection);
       RadioLink::Service service {&node, node.instance ()};
       QObject::connect (&node, &RadioLink::Node::note, &say);
       QObject::connect (&service, &RadioLink::Service::note, &say);

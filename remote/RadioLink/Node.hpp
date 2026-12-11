@@ -3,6 +3,7 @@
 
 #include <QString>
 #include <QList>
+#include <QPair>
 #include <QThread>
 #include <QMetaObject>
 
@@ -17,6 +18,37 @@ namespace RadioLink
   class Receiver;
   class Decoder;
   class Transmitter;
+
+  /**
+   * @ingroup radiolink
+   * @brief What protects the radio at the Radio PC, see RadioLink::Node.
+   */
+  struct Protection
+  {
+    /** @brief A frequency range in Hz, both ends included. */
+    using Range = QPair<Radio::Frequency, Radio::Frequency>;
+
+    /**
+     * @brief The high-SWR stop acts above this SWR, multiplied by 100
+     * as RadioLink::Status::swrTimes100. 0: there is no high-SWR stop.
+     */
+    unsigned swrLimitTimes100 {250};
+
+    /**
+     * @brief The sub-band limit: where the signal may be. Empty:
+     * there is no limit.
+     */
+    QList<Range> txRanges;
+
+    /** @brief The transmit inhibit is on for as long as rig.exe runs. */
+    bool inhibit {false};
+
+    /**
+     * @brief The transmit inhibit is on while this file exists. It is
+     * looked for once a second. Empty: there is no such file.
+     */
+    QString inhibitFile;
+  };
 
   /**
    * @ingroup radiolink
@@ -45,8 +77,16 @@ namespace RadioLink
    * - a tuning carrier ends after 30 s, and when the last wsjtx.exe
    *   disconnects;
    * - when control of the radio is lost the audio stops.
-   * The high-SWR stop, the sub-band limit and the transmit inhibit of
-   * remote/doc/SAD.md are not built yet.
+   * Protection (RadioLink::Protection, remote/doc/SAD.md Part 2,
+   * rule 7), which acts here whether or not a wsjtx.exe is connected:
+   * - the transmit inhibit: while it is on nothing is transmitted,
+   *   and what is on the air is ended;
+   * - the sub-band limit: nothing is transmitted unless the signal
+   *   lies inside one of the permitted ranges, and a transmission is
+   *   ended when the radio is moved out of them;
+   * - the high-SWR stop: a message is ended when the radio reports an
+   *   SWR above the limit. A tuning carrier is left alone, because
+   *   tuning is done while the SWR is still high; it has its time limit.
    *
    * open() takes control of the radio and close() gives it up. When
    * the radio cannot be reached, or control of it is lost, the status
@@ -84,6 +124,12 @@ namespace RadioLink
           , Receiver * receiver = nullptr, Decoder * decoder = nullptr
           , Transmitter * transmitter = nullptr, QObject * parent = nullptr);
     ~Node () override;
+
+    /**
+     * @brief Set what protects the radio. To be called before open().
+     * Without it there is a high-SWR stop at 2.5 and nothing else.
+     */
+    void setProtection (Protection const& protection) {protection_ = protection;}
 
     /** @brief The latest status, as last given by statusChanged(). */
     Status const& status () const {return status_;}
@@ -130,7 +176,11 @@ namespace RadioLink
 
     // transmitting
     enum class Tx {idle, message, carrier};
-    QString cannotTransmit () const;                // empty when the radio can be keyed
+    // empty when the radio can be keyed for a signal at this audio offset; otherwise why not
+    QString cannotTransmit (int offsetHz, TransmitCause * cause) const;
+    bool inhibited () const;
+    bool inPermittedRange (Radio::Frequency dialFrequency, int offsetHz) const;
+    void watchInhibit ();
     void refuse (TransmitReport report, TransmitCause cause, QString const& why);
     void key (bool on);
     void proceed ();                                // the next step of starting a transmission
@@ -151,6 +201,9 @@ namespace RadioLink
     QTimer * txStartTimer_;       // to the next step of starting
     QTimer * txLimitTimer_;       // to the latest end
     QTimer * txTailTimer_;        // from the end of the audio to unkeying
+    Protection protection_;
+    QTimer * inhibitTimer_;       // looks for the transmit inhibit
+    bool inhibitSeen_;            // what was last said about it in the log
     quint64 instance_;
     QThread rigThread_;
     QTimer * retryTimer_;

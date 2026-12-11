@@ -5,6 +5,7 @@
 
 #include <QTimer>
 #include <QDateTime>
+#include <QFileInfo>
 #include <QMetaObject>
 
 #include "Receiver.hpp"
@@ -29,6 +30,8 @@ namespace
   int const tx_carrier_limit_ms {30000};
   int const default_offset_hz {1500};
   int const max_offset_hz {5000};
+  int const tx_width_hz {50};         // of an FT8 signal, upwards from its audio offset
+  int const inhibit_interval_ms {1000};
 
   char const * outcome_text (RadioLink::TransmitOutcome outcome)
   {
@@ -66,6 +69,8 @@ namespace RadioLink
     , txStartTimer_ {new QTimer {this}}
     , txLimitTimer_ {new QTimer {this}}
     , txTailTimer_ {new QTimer {this}}
+    , inhibitTimer_ {new QTimer {this}}
+    , inhibitSeen_ {false}
     , instance_ {static_cast<quint64> (QDateTime::currentMSecsSinceEpoch ())}
     , retryTimer_ {new QTimer {this}}
     , rig_ {nullptr}
@@ -89,6 +94,8 @@ namespace RadioLink
         connect (decoder_, &Decoder::passFinished, this, &Node::passFinished);
         connect (decoder_, &Decoder::note, this, &Node::note);
       }
+    inhibitTimer_->setInterval (inhibit_interval_ms);
+    connect (inhibitTimer_, &QTimer::timeout, this, &Node::watchInhibit);
     txStartTimer_->setSingleShot (true);
     connect (txStartTimer_, &QTimer::timeout, this, &Node::proceed);
     txLimitTimer_->setSingleShot (true);
@@ -144,6 +151,9 @@ namespace RadioLink
 
     if (decoder_) decoder_->start ();
     if (receiver_) receiver_->start ();
+    inhibitSeen_ = false;
+    watchInhibit ();
+    inhibitTimer_->start ();
     openRig ();
   }
 
@@ -151,6 +161,7 @@ namespace RadioLink
   {
     wanted_ = false;
     retryTimer_->stop ();
+    inhibitTimer_->stop ();
     endTransmission (TransmitOutcome::aborted, TransmitCause::stopRequested);
     txTailTimer_->stop ();
     key (false);
@@ -242,6 +253,24 @@ namespace RadioLink
         Q_EMIT note (QString {"radio online, dial %1 Hz"}.arg (status_.dialFrequency));
       }
     Q_EMIT statusChanged (status_);
+
+    // protection, on what the radio itself reports
+    if (Tx::idle != tx_ && state.online ())
+      {
+        if (!inPermittedRange (state.frequency (), txReport_.offsetHz))
+          {
+            Q_EMIT note (QString {"protection: the radio is now at %1 Hz, outside the permitted ranges"}
+                         .arg (state.frequency ()));
+            endTransmission (TransmitOutcome::aborted, TransmitCause::subBandLimit);
+          }
+        else if (Tx::message == tx_ && txAudio_ && state.ptt ()
+                 && protection_.swrLimitTimes100 && state.swr () > protection_.swrLimitTimes100)
+          {
+            Q_EMIT note (QString {"protection: SWR %1, above the limit of %2"}
+                         .arg (state.swr () / 100., 0, 'f', 1).arg (protection_.swrLimitTimes100 / 100., 0, 'f', 1));
+            endTransmission (TransmitOutcome::aborted, TransmitCause::highSwr);
+          }
+      }
   }
 
   void Node::handleRigFailure (QString const& reason)
@@ -304,10 +333,11 @@ namespace RadioLink
             TransmitReport carrier;
             carrier.kind = TransmitKind::tuneCarrier;
             carrier.offsetHz = lastOffsetHz_;
-            auto const why = cannotTransmit ();
+            auto cause = TransmitCause::none;
+            auto const why = cannotTransmit (carrier.offsetHz, &cause);
             if (!why.isEmpty ())
               {
-                refuse (carrier, TransmitCause::rigFault, why);
+                refuse (carrier, cause, why);
               }
             else
               {
@@ -350,11 +380,52 @@ namespace RadioLink
   //
   // transmitting
   //
-  QString Node::cannotTransmit () const
+  QString Node::cannotTransmit (int offsetHz, TransmitCause * cause) const
   {
+    *cause = TransmitCause::txInhibit;
+    if (inhibited ()) return "the transmit inhibit is on";
+    *cause = TransmitCause::rigFault;
     if (!transmitter_ || !transmitter_->hasDevice ()) return "there is no audio output";
     if (!rig_ || !status_.rigOnline) return "there is no control of the radio";
+    *cause = TransmitCause::subBandLimit;
+    if (!inPermittedRange (status_.dialFrequency, offsetHz))
+      {
+        return QString {"%1 Hz is outside the permitted ranges"}.arg (status_.dialFrequency + qMax (0, offsetHz));
+      }
+    *cause = TransmitCause::none;
     return QString {};
+  }
+
+  bool Node::inhibited () const
+  {
+    return protection_.inhibit
+      || (!protection_.inhibitFile.isEmpty () && QFileInfo::exists (protection_.inhibitFile));
+  }
+
+  // The signal is taken to be above the dial frequency (upper
+  // sideband), as wsjtx.exe sends every mode.
+  bool Node::inPermittedRange (Radio::Frequency dialFrequency, int offsetHz) const
+  {
+    if (protection_.txRanges.isEmpty ()) return true;
+    auto const low = dialFrequency + static_cast<Radio::Frequency> (qMax (0, offsetHz));
+    auto const high = low + tx_width_hz;
+    for (auto const& range : protection_.txRanges)
+      {
+        if (low >= range.first && high <= range.second) return true;
+      }
+    return false;
+  }
+
+  void Node::watchInhibit ()
+  {
+    auto const on = inhibited ();
+    if (on != inhibitSeen_)
+      {
+        inhibitSeen_ = on;
+        Q_EMIT note (on ? "protection: the transmit inhibit is on, nothing is transmitted"
+                     : "protection: the transmit inhibit is off");
+      }
+    if (on) endTransmission (TransmitOutcome::aborted, TransmitCause::txInhibit);
   }
 
   void Node::refuse (TransmitReport report, TransmitCause cause, QString const& why)
@@ -384,10 +455,11 @@ namespace RadioLink
     wanted.text = request.text.trimmed ();
     wanted.offsetHz = request.offsetHz;
 
-    auto const why = cannotTransmit ();
+    auto cause = TransmitCause::none;
+    auto const why = cannotTransmit (request.offsetHz, &cause);
     if (!why.isEmpty ())
       {
-        refuse (wanted, TransmitCause::rigFault, why);
+        refuse (wanted, cause, why);
         return;
       }
     auto const into_slot = QDateTime::currentMSecsSinceEpoch () - request.slot.startMs;

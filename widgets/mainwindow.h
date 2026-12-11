@@ -1013,6 +1013,7 @@ private:
 #if defined (FEATURE_RADIO_LINK)
   bool m_radioNodeRx = false;              // the rig is a Radio Node: no sound card here, spectrum rows instead
   QList<QByteArray> m_radioNodeLines;      // decoder output lines made from what the Radio Node sent, for readFromStdout()
+  bool m_radioNodeAlarm = false;           // a box about the protection of the radio is on the screen
   void radioNodeLine (RadioLink::Slot const&, QByteArray const& line);
   void radioNodeTransmit ();               // asks the Radio Node for the transmission that starts now
   void radioNodeSendMessage ();            // asks the Radio Node to send the current message in the current slot

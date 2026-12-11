@@ -9171,9 +9171,30 @@ void MainWindow::radioNodeTransmitReport (RadioLink::TransmitReport const& repor
     default: why = tr ("see the log of the Radio Node"); break;
     }
   auto const what = RadioLink::TransmitKind::tuneCarrier == report.kind ? tr ("tuning") : tr ("transmission");
-  showStatusMessage (RadioLink::TransmitOutcome::refused == report.outcome
-                     ? tr ("Radio Node refused the %1: %2").arg (what, why)
-                     : tr ("Radio Node ended the %1 early: %2").arg (what, why));
+  auto const text = RadioLink::TransmitOutcome::refused == report.outcome
+    ? tr ("Radio Node refused the %1: %2").arg (what, why)
+    : tr ("Radio Node ended the %1 early: %2").arg (what, why);
+  showStatusMessage (text);
+
+  // The protection of the radio acted: Enable Tx and Tune go off, so
+  // that it is not tried again in the next period, and the operator
+  // is told in a way that stays on the screen.
+  if (RadioLink::TransmitCause::highSwr == report.cause
+      || RadioLink::TransmitCause::subBandLimit == report.cause
+      || RadioLink::TransmitCause::txInhibit == report.cause)
+    {
+      on_stopTxButton_clicked ();
+      if (!m_radioNodeAlarm)
+        {
+          m_radioNodeAlarm = true;
+          // outside this handler: the box runs an event loop of its own
+          QTimer::singleShot (0, this, [this, text] {
+              MessageBox::warning_message (this, tr ("Radio Node"), text
+                                           , tr ("Enable Tx and Tune were switched off."));
+              m_radioNodeAlarm = false;
+            });
+        }
+    }
 }
 
 void MainWindow::radioNodeLine (RadioLink::Slot const& slot, QByteArray const& line)
