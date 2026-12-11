@@ -814,6 +814,9 @@ private:
   QLabel ndecodes_label;
   QProgressBar progressBar;
   QLabel watchdog_label;
+#if defined (FEATURE_LINK_LATENCY)
+  QLabel link_latency_label;    // round trip to the rig; hidden for rigs that report none
+#endif
 
   QFuture<void> m_wav_future;
   QFutureWatcher<void> m_wav_future_watcher;

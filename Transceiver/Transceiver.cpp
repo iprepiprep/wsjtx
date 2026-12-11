@@ -44,6 +44,9 @@ QDebug operator << (QDebug d, Transceiver::TransceiverState const& s)
     << "; ATU_TUNE_CAP: " << (s.atu_tune_capable_ ? "yes" : "no")
     << "; TUNER_SW_CAP: " << (s.tuner_switch_capable_ ? "yes" : "no")
 #endif
+#if defined (FEATURE_LINK_LATENCY)
+    << "; LINK_LATENCY: " << s.link_latency_ms_ << "ms"
+#endif
     << ")\n";
   return d.space ();
 }
@@ -70,6 +73,9 @@ std::ostream& operator << (std::ostream& os, Transceiver::TransceiverState const
     << "; ATU_TUNING: " << s.atu_tuning_
     << "; ATU_TUNE_CAP: " << s.atu_tune_capable_
     << "; TUNER_SW_CAP: " << s.tuner_switch_capable_
+#endif
+#if defined (FEATURE_LINK_LATENCY)
+    << "; LINK_LATENCY: " << s.link_latency_ms_
 #endif
     << ")\n";
 }
@@ -111,6 +117,9 @@ bool operator != (Transceiver::TransceiverState const& lhs, Transceiver::Transce
     || lhs.atu_tuning_ != rhs.atu_tuning_
     || lhs.atu_tune_capable_ != rhs.atu_tune_capable_
     || lhs.tuner_switch_capable_ != rhs.tuner_switch_capable_
+#endif
+#if defined (FEATURE_LINK_LATENCY)
+    || lhs.link_latency_ms_ != rhs.link_latency_ms_
 #endif
     ;
 }

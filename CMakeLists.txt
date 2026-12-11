@@ -175,6 +175,7 @@ option (WSJT_SKIP_MAP65 "Skip building MAP65 EME decoder (legacy Fortran; fails 
 option (FEATURE_REMOTE_WEB_UI "Build the remote browser UI: an in-process WebSocket and HTTP server that mirrors the Qt UI (remote/doc/SAD.md Part 1)." ON)
 option (FEATURE_RADIO_LINK "Build the radio link: the Radio Node program rig and the rig \"Radio Node (rig.exe)\" (remote/doc/SAD.md Part 2)." ON)
 option (FEATURE_AUTO_ATU "Build the ATU button: switch the radio's antenna tuner on/off and start a tune cycle (remote/doc/URS.md, ATU-1 to ATU-11)." ON)
+option (FEATURE_LINK_LATENCY "Show the delay of the connection to the rig in the status bar, for rigs that report one (the Radio Node does)." ON)
 CMAKE_DEPENDENT_OPTION (WSJT_QDEBUG_IN_RELEASE "Leave Qt debugging statements in Release configuration." OFF
   "NOT is_debug_build" OFF)
 CMAKE_DEPENDENT_OPTION (WSJT_ENABLE_EXPERIMENTAL_FEATURES "Enable features not fully ready for public releases." ON
@@ -1138,6 +1139,9 @@ endif ()
 if (FEATURE_AUTO_ATU)
   add_definitions (-DFEATURE_AUTO_ATU)
   message (STATUS "Including the antenna tuner (ATU) control")
+endif ()
+if (FEATURE_LINK_LATENCY)
+  add_definitions (-DFEATURE_LINK_LATENCY)
 endif ()
 
 #

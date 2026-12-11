@@ -147,6 +147,9 @@ protected:
   void update_atu_tuning (bool);                       // antenna-tuner tune cycle in progress (dynamic)
   void update_capabilities (bool atu_tune, bool tuner_switch);   // static rig caps, set once on connect
 #endif
+#if defined (FEATURE_LINK_LATENCY)
+  void update_link_latency (int ms);                   // round trip to the rig, negative for "not known"
+#endif
 
   // Calling this eventually triggers the Transceiver::update(State) signal.
   void update_complete (bool force_signal = false);

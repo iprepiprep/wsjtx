@@ -241,7 +241,13 @@ void RadioLinkTransceiver::handleConnection (RadioLink::ConnectionStatus const&)
       offline (connection.reason.isEmpty ()
                ? tr ("The connection to the Radio Node was lost")
                : connection.reason);
+      return;
     }
+#if defined (FEATURE_LINK_LATENCY)
+  // the round trip the link watch measured, for the status bar
+  update_link_latency (connection.roundTripMs);
+  update_complete ();
+#endif
 }
 
 void RadioLinkTransceiver::apply (RadioLink::Status const& status)

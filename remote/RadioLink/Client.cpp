@@ -166,6 +166,7 @@ namespace RadioLink
             connection_.peer = target_;
             connection_.nodeInstance = instance;
             change (ConnectionState::connected);
+            socket_->ping ();   // a first round trip time at once, not only at the next watch
           }
       }
     else if (ConnectionState::connected != connection_.state)

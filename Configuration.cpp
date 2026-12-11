@@ -3156,6 +3156,25 @@ void Configuration::impl::set_rig_invariants ()
                                    || TransceiverFactory::basic_transceiver_name_ != rig);
   ui_->split_operation_group_box->setEnabled (WSJT_RIG_NONE_CAN_SPLIT
                                               || TransceiverFactory::basic_transceiver_name_ != rig);
+#if defined (FEATURE_RADIO_LINK)
+  {
+    // With a Radio Node the radio is set up on the Radio PC: how it
+    // is keyed, its transmit audio source, its mode, split operation,
+    // its meters and the rig control library are all matters of
+    // rig.exe there, so they cannot be chosen here.
+    auto const local_radio = rig != RadioLinkTransceiver::rig_name;
+    ui_->PTT_method_group_box->setEnabled (local_radio);
+    ui_->rig_data_group_box->setEnabled (local_radio);
+    ui_->hamlib_groupBox->setEnabled (local_radio);
+    if (!local_radio)
+      {
+        ui_->TX_audio_source_group_box->setEnabled (false);
+        ui_->mode_group_box->setEnabled (false);
+        ui_->split_operation_group_box->setEnabled (false);
+        ui_->test_PTT_push_button->setEnabled (false);
+      }
+  }
+#endif
 }
 
 bool Configuration::impl::validate ()
@@ -3193,7 +3212,8 @@ bool Configuration::impl::validate ()
       // don't reject as we can work without an audio output
     }
 
-  if (!ui_->PTT_method_button_group->checkedButton ()->isEnabled ())
+  // with a Radio Node the PTT method is greyed out and not used
+  if (sound_card_used && !ui_->PTT_method_button_group->checkedButton ()->isEnabled ())
     {
       MessageBox::critical_message (this, tr ("Invalid PTT method"));
       return false;
@@ -5425,6 +5445,10 @@ void Configuration::impl::handle_transceiver_update (TransceiverState const& sta
           ui_->test_PTT_push_button->setEnabled ((TransceiverFactory::PTT_method_CAT == ptt_method && CAT_PTT_enabled)
                                                  || TransceiverFactory::PTT_method_DTR == ptt_method
                                                  || TransceiverFactory::PTT_method_RTS == ptt_method);
+#if defined (FEATURE_RADIO_LINK)
+          // keying is the Radio Node's business
+          if (rig == RadioLinkTransceiver::rig_name) ui_->test_PTT_push_button->setEnabled (false);
+#endif
         }
     }
   else

@@ -4494,6 +4494,19 @@ void MainWindow::createStatusBar()                           //createStatusBar
   statusBar()->addPermanentWidget(&progressBar);
   progressBar.setMinimumSize (QSize {150, 18});
 
+#if defined (FEATURE_LINK_LATENCY)
+  // Delay of the connection to the rig. Only rigs reached over a
+  // network link report one (Transceiver::TransceiverState::link_latency ());
+  // for all others the label stays hidden.
+  link_latency_label.setObjectName ("link_latency_label");
+  link_latency_label.setAlignment (Qt::AlignHCenter);
+  link_latency_label.setMinimumSize (QSize {90, 18});
+  link_latency_label.setFrameStyle (QFrame::Panel | QFrame::Sunken);
+  link_latency_label.setToolTip (tr ("Round trip time of the connection to the rig"));
+  statusBar ()->addPermanentWidget (&link_latency_label);
+  link_latency_label.hide ();
+#endif
+
   statusBar ()->addPermanentWidget (&watchdog_label);
   update_watchdog_label ();
 
@@ -12701,6 +12714,18 @@ void MainWindow::handle_transceiver_update (Transceiver::TransceiverState const&
   if (m_atuButton->styleSheet () != atu_style) m_atuButton->setStyleSheet (atu_style);
 #endif
 
+#if defined (FEATURE_LINK_LATENCY)
+  if (s.online () && s.link_latency () >= 0)
+    {
+      link_latency_label.setText (tr ("Link %1 ms").arg (s.link_latency ()));
+      link_latency_label.show ();
+    }
+  else
+    {
+      link_latency_label.hide ();
+    }
+#endif
+
   m_rigState = s;
   auto old_freqNominal = m_freqNominal;
   if (!old_freqNominal)
@@ -12764,6 +12789,9 @@ void MainWindow::handle_transceiver_failure (QString const& reason)
   update_dynamic_property (ui->readFreq, "state", "error");
   ui->readFreq->setEnabled (true);
   on_stopTxButton_clicked ();
+#if defined (FEATURE_LINK_LATENCY)
+  link_latency_label.hide ();
+#endif
   qDebug() << "MainWindow::handle_transceiver_failure fired";
   rigFailure (reason);
   rigFailed = true;

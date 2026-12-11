@@ -378,6 +378,14 @@ void TransceiverBase::update_capabilities (bool atu_tune, bool tuner_switch)
 }
 #endif
 
+#if defined (FEATURE_LINK_LATENCY)
+void TransceiverBase::update_link_latency (int ms)
+{
+  CAT_TRACE ("link latency: " << ms);
+  actual_.link_latency (ms);
+}
+#endif
+
 void TransceiverBase::update_complete (bool force_signal)
 {
   CAT_TRACE ("force signal: " << force_signal) << '\n';

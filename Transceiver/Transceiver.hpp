@@ -145,6 +145,12 @@ public:
     bool atu_tune_capable () const {return atu_tune_capable_;}             // rig supports RIG_OP_TUNE (static)
     bool tuner_switch_capable () const {return tuner_switch_capable_;}     // rig supports RIG_FUNC_TUNER get+set (static)
 #endif
+#if defined (FEATURE_LINK_LATENCY)
+    // Round trip time in ms of the connection between this program and
+    // the rig, for rigs reached over a network link that measure it.
+    // Negative when the rig does not report one, as for a local rig.
+    int link_latency () const {return link_latency_ms_;}
+#endif
 
     void online (bool state) {online_ = state;}
     void frequency (Frequency f) {rx_frequency_ = f;}
@@ -179,6 +185,9 @@ public:
     void atu_tuning (bool state) {atu_tuning_ = state;}
     void atu_tune_capable (bool state) {atu_tune_capable_ = state;}
     void tuner_switch_capable (bool state) {tuner_switch_capable_ = state;}
+#endif
+#if defined (FEATURE_LINK_LATENCY)
+    void link_latency (int ms) {link_latency_ms_ = ms;}
 #endif
 
   private:
@@ -215,6 +224,9 @@ public:
     bool atu_tuning_ {false};             // antenna-tuner tune cycle in progress (dynamic)
     bool atu_tune_capable_ {false};       // rig supports RIG_OP_TUNE (static)
     bool tuner_switch_capable_ {false};   // rig supports RIG_FUNC_TUNER get+set (static)
+#endif
+#if defined (FEATURE_LINK_LATENCY)
+    int link_latency_ms_ {-1};            // round trip to the rig in ms, negative when not reported
 #endif
 
     // Don't forget to update the debug print and != operator if you
