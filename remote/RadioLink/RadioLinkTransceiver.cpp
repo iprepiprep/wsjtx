@@ -301,6 +301,8 @@ void RadioLinkTransceiver::apply (RadioLink::Status const& status)
   // PTT is not taken from the status: wsjtx.exe follows its own
   // request (see do_ptt()), and the Radio Node keys a little later.
   update_level (status.signalLevel);
+  // always passed on; whether they are shown is decided in the main
+  // window ("Read and display PWR and SWR" in Settings)
   update_power (status.powerMw);
   update_swr (status.swrTimes100);
 #if defined (FEATURE_AUTO_ATU)

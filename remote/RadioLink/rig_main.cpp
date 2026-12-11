@@ -103,7 +103,17 @@ namespace
     rig.ptt_port = settings.value ("PTTport").toString ();
     rig.split_mode = settings.value ("SplitMode", QVariant::fromValue (TransceiverFactory::split_mode_none)).value<TransceiverFactory::SplitMode> ();
     rig.poll_interval = settings.value ("Polling", 0).toInt ();
-    if (settings.value ("PWRandSWR", false).toBool ())
+    // The power and SWR readings are always taken: whether they are
+    // shown is a setting of wsjtx.exe on the other PC ("Read and
+    // display PWR and SWR"), and the high-SWR stop here needs them.
+    // Not for the kinds of rig control for which wsjtx.exe does not
+    // offer that setting (Configuration::impl::set_rig_invariants ()).
+    auto readings = true;
+    for (auto const * name : {"OmniRig", "DX Lab", "Ham Radio", "Kenwood TS-480", "Kenwood TS-850", "Kenwood TS-870"})
+      {
+        if (rig.rig_name.startsWith (name)) readings = false;
+      }
+    if (readings)
       {
         rig.poll_interval |= do__pwr;
       }
@@ -339,7 +349,7 @@ int main (int argc, char * argv[])
       auto const settings_path = parser.isSet (settings_option)
         ? QFileInfo {parser.value (settings_option)}.absoluteFilePath ()
         : ws_settings_path ();
-      auto radio = read_radio_settings (settings_path);
+      auto const radio = read_radio_settings (settings_path);
       RadioLink::Protection protection;
       QString tx_ranges_text;
       {
@@ -352,9 +362,7 @@ int main (int argc, char * argv[])
           }
       }
       if (parser.isSet (inhibit_option)) protection.inhibit = true;
-      // the high-SWR stop needs the SWR readings of the radio
-      auto const swr_asked_for = !(radio.poll_interval & do__pwr) && protection.swrLimitTimes100;
-      if (swr_asked_for) radio.poll_interval |= do__pwr;
+      auto const no_readings = !(radio.poll_interval & do__pwr);
 
       say (QString {"rig %1 - WSJT-X Radio Node"}.arg (application.applicationVersion ()));
       say (QString {"radio settings: %1"}.arg (QDir::toNativeSeparators (settings_path))
@@ -449,7 +457,7 @@ int main (int argc, char * argv[])
       say (protection.swrLimitTimes100
            ? QString {"protection: a message is ended when the radio reports an SWR above %1%2"}
                .arg (protection.swrLimitTimes100 / 100., 0, 'f', 1)
-               .arg (swr_asked_for ? " (power and SWR readings switched on for it)" : "")
+               .arg (no_readings ? " (but with this kind of rig control there are no power and SWR readings)" : "")
            : QString {"protection: no high-SWR stop (SwrLimit=0)"});
       say (protection.txRanges.isEmpty ()
            ? QString {"protection: no sub-band limit (TxRanges=any)"}

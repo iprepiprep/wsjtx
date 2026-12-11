@@ -12764,8 +12764,22 @@ void MainWindow::setFreq4(int rxFreq, int txFreq)
   }
 }
 
-void MainWindow::handle_transceiver_update (Transceiver::TransceiverState const& s)
+void MainWindow::handle_transceiver_update (Transceiver::TransceiverState const& state)
 {
+#if defined (FEATURE_RADIO_LINK)
+  // A Radio Node always reports the power and SWR readings of its
+  // radio. They are left out here unless "Read and display PWR and
+  // SWR" is set, as a local radio is then not asked for them.
+  Transceiver::TransceiverState shown {state};
+  if (m_radioNodeRx && !m_config.PWR_and_SWR ())
+    {
+      shown.power (0);
+      shown.swr (0);
+    }
+  auto const& s = shown;
+#else
+  auto const& s = state;
+#endif
   Transceiver::TransceiverState old_state {m_rigState};
   //transmitDisplay (s.ptt ());
   if (s.ptt () // && !m_rigState.ptt ()
@@ -12802,7 +12816,12 @@ void MainWindow::handle_transceiver_update (Transceiver::TransceiverState const&
       if (s.swr() > 0) {
         if (s.swr()>150) band_hopping_label.setStyleSheet ("QLabel{color: #000000; background-color: #ffff00}");
         if (s.swr()>200) band_hopping_label.setStyleSheet ("QLabel{color: #ffffff; background-color: #ff0000}");
-        if (s.swr()>250 && m_config.check_SWR()) {
+        auto halt_on_swr = m_config.check_SWR();
+#if defined (FEATURE_RADIO_LINK)
+        // a Radio Node ends the transmission itself and reports it, see radioNodeTransmitReport()
+        if (m_radioNodeRx) halt_on_swr = false;
+#endif
+        if (s.swr()>250 && halt_on_swr) {
           if (!s_alreadyShowingSWRAlert) {     // avoid recursion
             on_stopTxButton_clicked();
             s_alreadyShowingSWRAlert = true;

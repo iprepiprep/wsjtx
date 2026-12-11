@@ -164,7 +164,9 @@ The operations are those of the radio link in SAD Part 2 (L1 to L7).
 
 **Settings in wsjtx with the rig "Radio Node (rig.exe)"**
 - [x] Sound card section greyed out (checked)
-- [x] PTT, transmit audio source, mode, split, rig data and Hamlib update greyed out (checked)
+- [x] PTT, transmit audio source, mode, split and Hamlib update greyed out (checked)
+- [x] "Read and display PWR and SWR" stays available: wsjtx shows the readings rig.exe sends, and rig.exe always takes them from the radio (built; not checked, Hamlib's dummy radio gives no readings)
+- [x] "Halt Tx when SWR > 2.5" greyed out and not acted on: the high-SWR stop is rig.exe's (`SwrLimit`) (built; not checked)
 
 **rig.exe**
 - [x] Radio settings from a settings file of wsjtx (`--settings`) (checked)

@@ -3160,11 +3160,15 @@ void Configuration::impl::set_rig_invariants ()
   {
     // With a Radio Node the radio is set up on the Radio PC: how it
     // is keyed, its transmit audio source, its mode, split operation,
-    // its meters and the rig control library are all matters of
-    // rig.exe there, so they cannot be chosen here.
+    // and the rig control library are all matters of rig.exe there,
+    // so they cannot be chosen here. Showing power and SWR is done
+    // here with the readings the Radio Node sends, so that setting
+    // stays. Halting on a high SWR is done by rig.exe (SwrLimit in
+    // its settings file), so that one cannot be chosen here.
     auto const local_radio = rig != RadioLinkTransceiver::rig_name;
     ui_->PTT_method_group_box->setEnabled (local_radio);
-    ui_->rig_data_group_box->setEnabled (local_radio);
+    ui_->check_SWR_check_box->setEnabled (local_radio && ui_->PWR_and_SWR_check_box->isEnabled ()
+                                          && ui_->PWR_and_SWR_check_box->isChecked ());
     ui_->hamlib_groupBox->setEnabled (local_radio);
     if (!local_radio)
       {
@@ -4069,6 +4073,10 @@ void Configuration::impl::on_rig_combo_box_currentIndexChanged (int /* index */)
 
 void Configuration::impl::on_PWR_and_SWR_check_box_clicked(bool checked)
 {
+#if defined (FEATURE_RADIO_LINK)
+    // with a Radio Node halting on a high SWR is the business of rig.exe
+    if (ui_->rig_combo_box->currentText () == RadioLinkTransceiver::rig_name) checked = false;
+#endif
     if (checked) {
         ui_->check_SWR_check_box->setEnabled (true);
     } else {
