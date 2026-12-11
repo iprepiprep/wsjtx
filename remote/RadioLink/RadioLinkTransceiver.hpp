@@ -24,6 +24,8 @@ class QThread;
  * Carried so far:
  * - the dial frequency, both ways (L3 setFrequency, L4 Status);
  * - the meters and the PTT state the Radio Node reports (L4 Status);
+ * - the spectrum rows for the waterfall and the signal meter (L6
+ *   Spectrum), passed on to RadioLink::SpectrumFeed;
  * - loss of the link and loss of the radio at the Radio Node, both
  *   reported as a rig failure.
  *

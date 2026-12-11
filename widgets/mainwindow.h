@@ -96,6 +96,9 @@ class MessageClient;
 class RemoteProto;
 class RemoteBridge;
 #endif
+#if defined (FEATURE_RADIO_LINK)
+#include "remote/RadioLink/Spectrum.hpp"
+#endif
 class QTime;
 class WSPRBandHopping;
 class HelpTextWindow;
@@ -393,6 +396,9 @@ private slots:
   void remoteSetDialFrequency (Frequency);   // remote-UI QSY
   void remoteOpenWav (QString const& fname); // remote-UI: decode a .wav (testing)
   void remoteDoubleClick (QString const& lineText, int window, quint8 modifiers); // remote reply-by-double-click
+#endif
+#if defined (FEATURE_RADIO_LINK)
+  void radioNodeSpectrum (RadioLink::SpectrumRow const&); // waterfall and signal meter from the Radio Node
 #endif
   void monitor (bool);
   void end_tuning ();
@@ -995,6 +1001,9 @@ private:
   RemoteProto * m_remoteProto = nullptr;   // remote browser UI (WebSocket and HTTP server)
   RemoteBridge * m_remoteBridge = nullptr; // meta-object widget mirror
   QString m_remoteDblClickLine;            // remote reply: overrides the clicked decode line (empty = local cursor)
+#endif
+#if defined (FEATURE_RADIO_LINK)
+  bool m_radioNodeRx = false;              // the rig is a Radio Node: no sound card here, spectrum rows instead
 #endif
   PSKReporter m_psk_Reporter;
   DisplayManual m_manual;

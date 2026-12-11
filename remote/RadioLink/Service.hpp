@@ -81,6 +81,7 @@ namespace RadioLink
     void handleText (QWebSocket *, QString const& text);
     void handleClosed (QWebSocket *);
     void handleStatus (Status const&);
+    void handleSpectrum (SpectrumRow const&);
     void sendStatus (QWebSocket *, Peer const&);
     void refuse (QWebSocket *, Peer const&, QString const& why);
 

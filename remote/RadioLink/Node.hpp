@@ -14,6 +14,8 @@ class QTimer;
 
 namespace RadioLink
 {
+  class Receiver;
+
   /**
    * @ingroup radiolink
    * @brief The Radio Node: the radio link as rig.exe carries it out,
@@ -23,7 +25,8 @@ namespace RadioLink
    * wsjtx.exe uses for a local radio (Transceiver and its factory), so
    * every radio that wsjtx.exe can control can be controlled here.
    *
-   * Carried out so far: setFrequency() and statusChanged(). The other
+   * Carried out so far: setFrequency(), statusChanged() and, when a
+   * receiver is given, spectrum(). The other
    * operations towards the radio have no effect yet. The Radio Node
    * does not key the radio yet.
    *
@@ -48,9 +51,13 @@ namespace RadioLink
      * @param factory Makes the rig control object. It must outlive the node.
      * @param rig Which radio, and how it is connected: the radio
      * settings of wsjtx.exe.
+     * @param receiver The receive audio of the radio, or null when
+     * there is none. Its spectrum rows are given out as spectrum(). It
+     * runs between open() and close() and must outlive the node.
      * @param parent Owner of the object.
      */
-    Node (TransceiverFactory * factory, TransceiverFactory::ParameterPack const& rig, QObject * parent = nullptr);
+    Node (TransceiverFactory * factory, TransceiverFactory::ParameterPack const& rig
+          , Receiver * receiver = nullptr, QObject * parent = nullptr);
     ~Node () override;
 
     /** @brief The latest status, as last given by statusChanged(). */
@@ -97,6 +104,7 @@ namespace RadioLink
 
     TransceiverFactory * factory_;
     TransceiverFactory::ParameterPack rigParameters_;
+    Receiver * receiver_;         // null when there is no receive audio
     quint64 instance_;
     QThread rigThread_;
     QTimer * retryTimer_;

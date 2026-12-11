@@ -19,7 +19,8 @@ set ARGS=%ARGS% %1
 shift
 goto collect
 :run
-cd /d "%ROOT%build"
+rem The current folder is left as it is, so a file named in the arguments
+rem (for example --settings rig-dummy.ini) is found where you typed the command.
 if /i "%EXE%"=="rig.exe" (
   "%ROOT%build\%EXE%" %ARGS%
 ) else (

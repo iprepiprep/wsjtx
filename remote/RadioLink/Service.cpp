@@ -8,6 +8,12 @@
 
 #include "moc_Service.cpp"
 
+namespace
+{
+  // unsent bytes on a connection above which spectrum rows are left out: about three rows
+  qint64 const spectrum_backlog_limit {40000};
+}
+
 namespace RadioLink
 {
   Service::Service (Link * node, quint64 nodeInstance, QObject * parent)
@@ -19,6 +25,7 @@ namespace RadioLink
   {
     connect (server_, &QWebSocketServer::newConnection, this, &Service::handleNewConnection);
     connect (node_, &Link::statusChanged, this, &Service::handleStatus);
+    connect (node_, &Link::spectrum, this, &Service::handleSpectrum);
   }
 
   Service::~Service ()
@@ -112,6 +119,21 @@ namespace RadioLink
             peer.reflected = peer.pending.takeFirst ().second;
           }
         sendStatus (it.key (), peer);
+      }
+  }
+
+  void Service::handleSpectrum (SpectrumRow const& row)
+  {
+    if (peers_.isEmpty ()) return;
+    auto const frame = Wire::spectrum (row);
+    for (auto it = peers_.begin (); it != peers_.end (); ++it)
+      {
+        // Display data: on a slow link rows are left out instead of
+        // queueing up behind each other (remote/doc/SAD.md Part 2, rule 6).
+        if (it.key ()->bytesToWrite () < spectrum_backlog_limit)
+          {
+            it.key ()->sendBinaryMessage (frame);
+          }
       }
   }
 

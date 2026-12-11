@@ -2,10 +2,12 @@
 #define RADIO_LINK_WIRE_HPP__
 
 #include <QString>
+#include <QByteArray>
 #include <QJsonObject>
 
 #include "Radio.hpp"
 #include "Status.hpp"
+#include "Spectrum.hpp"
 
 /**
  * @file
@@ -26,6 +28,7 @@
  * | status       | rig.exe to wsjtx.exe | seq and the members of RadioLink::Status | L4 RadioLink::Link::statusChanged() |
  * | setFrequency | wsjtx.exe to rig.exe | hz, seq                                | L3 RadioLink::Link::setFrequency() |
  * | error        | rig.exe to wsjtx.exe | text                                   | a message rig.exe could not act on |
+ * | (binary)     | rig.exe to wsjtx.exe | see below                              | L6 RadioLink::Link::spectrum()    |
  *
  * "seq" is the sequence number of a rig command. Each connection
  * counts its own commands: the "seq" of a status message is the
@@ -37,6 +40,23 @@
  * tunerTuning, tunerTuneCapable and tunerSwitchCapable.
  * RadioLink::Status::mode and RadioLink::Status::clock are not
  * carried yet.
+ *
+ * One operation is not JSON: a row of spectrum data (L6
+ * RadioLink::Link::spectrum()) is sent from rig.exe to wsjtx.exe as a
+ * binary frame, because there are several rows a second with
+ * thousands of values each. All numbers are little-endian:
+ *
+ * | Bytes | Type    | Content                                              |
+ * |-------|---------|------------------------------------------------------|
+ * | 4     | uint32  | 0x364C5257, the characters "WRL6"                    |
+ * | 8     | int64   | start of the slot, ms since 1970 (Radio PC clock)    |
+ * | 4     | uint32  | length of the slot in ms                             |
+ * | 4     | int32   | position of the row in the slot (halfSymbol)         |
+ * | 4     | float32 | width of one bin in Hz                               |
+ * | 4     | float32 | receive level in dB                                  |
+ * | 4     | float32 | receive peak in dB                                   |
+ * | 4     | uint32  | number of bins, n                                    |
+ * | 2 * n | int16   | one per bin: 100 * 10 * log10 (value), -32768 for 0  |
  *
  * There is no authentication and no encryption yet (remote/doc/SAD.md
  * Part 2, rule 8 and open decision 4).
@@ -51,7 +71,7 @@ namespace RadioLink
   namespace Wire
   {
     /** @brief Version of the message set. Both ends must use the same one. */
-    constexpr int protocolVersion {1};
+    constexpr int protocolVersion {2};
 
     /** @brief TCP port rig.exe listens on unless told otherwise. */
     constexpr quint16 defaultPort {2242};
@@ -122,6 +142,17 @@ namespace RadioLink
      * @param text What was wrong, in words.
      */
     QJsonObject error (QString const& text);
+
+    /** @brief The binary frame for RadioLink::Link::spectrum(). */
+    QByteArray spectrum (SpectrumRow const& row);
+
+    /**
+     * @brief Read a binary frame that holds a row of spectrum data.
+     * @param frame The frame as received.
+     * @param row Receives the row.
+     * @return False when the frame is not a complete spectrum frame.
+     */
+    bool toSpectrum (QByteArray const& frame, SpectrumRow * row);
   }
 }
 

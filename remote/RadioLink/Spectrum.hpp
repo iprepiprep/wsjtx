@@ -63,6 +63,12 @@ namespace RadioLink
      * `pdB`), shown by the signal meter.
      */
     float rxLevelDb {0.f};
+
+    /**
+     * @brief Highest audio sample of the same block in dB (today's
+     * `pxmax`), which the signal meter shows as its peak mark.
+     */
+    float rxPeakDb {0.f};
   };
 }
 

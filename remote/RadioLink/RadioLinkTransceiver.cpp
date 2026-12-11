@@ -6,6 +6,7 @@
 #include <QMetaObject>
 
 #include "remote/RadioLink/Client.hpp"
+#include "remote/RadioLink/SpectrumFeed.hpp"
 
 #include "moc_RadioLinkTransceiver.cpp"
 
@@ -88,6 +89,10 @@ int RadioLinkTransceiver::do_start ()
   // ... and then acted on in this thread.
   connect (link_, &RadioLink::Link::connectionChanged, this, &RadioLinkTransceiver::handleConnection, Qt::QueuedConnection);
   connect (link_, &RadioLink::Link::statusChanged, this, &RadioLinkTransceiver::handleStatus, Qt::QueuedConnection);
+  // Waterfall data does not pass through rig control: it goes
+  // straight to where the main window picks it up.
+  connect (link_, &RadioLink::Link::spectrum
+           , RadioLink::SpectrumFeed::instance (), &RadioLink::SpectrumFeed::row);
 
   linkThread_->start ();
   QMetaObject::invokeMethod (link_, "open", Qt::QueuedConnection);

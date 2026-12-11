@@ -49,6 +49,15 @@ namespace RadioLink
         connect (socket_, &QWebSocket::connected, this, &Client::handleSocketConnected);
         connect (socket_, &QWebSocket::disconnected, this, &Client::handleSocketClosed);
         connect (socket_, &QWebSocket::textMessageReceived, this, &Client::handleText);
+        connect (socket_, &QWebSocket::binaryMessageReceived, this, [this] (QByteArray const& frame) {
+            // the only binary frame is a row of spectrum data (L6)
+            sinceAnswer_.restart ();
+            SpectrumRow row;
+            if (ConnectionState::connected == connection_.state && Wire::toSpectrum (frame, &row))
+              {
+                Q_EMIT spectrum (row);
+              }
+          });
         connect (socket_, &QWebSocket::pong, this, [this] (quint64 elapsed, QByteArray const&) {
             handlePong (elapsed);
           });

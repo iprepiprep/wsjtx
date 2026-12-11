@@ -90,6 +90,10 @@
 #include "remote/WebUI/RemoteProto.hpp"
 #include "remote/WebUI/RemoteBridge.hpp"
 #endif
+#if defined (FEATURE_RADIO_LINK)
+#include "remote/RadioLink/RadioLinkTransceiver.hpp"
+#include "remote/RadioLink/SpectrumFeed.hpp"
+#endif
 #include "Network/FoxVerifier.hpp"
 #include "Network/wsprnet.h"
 #include "signalmeter.h"
@@ -717,6 +721,14 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
   connect (m_messageClient, &MessageClient::switch_configuration, m_multi_settings, &MultiSettings::select_configuration);
   connect (m_messageClient, &MessageClient::configure, this, &MainWindow::remote_configure);
 
+#if defined (FEATURE_RADIO_LINK)
+  // With the rig "Radio Node (rig.exe)" the waterfall and the signal
+  // meter are fed by the Radio Node (remote/doc/SAD.md Part 2, L6).
+  RadioLink::registerMetaTypes ();
+  connect (RadioLink::SpectrumFeed::instance (), &RadioLink::SpectrumFeed::row
+           , this, &MainWindow::radioNodeSpectrum);
+#endif
+
 #if defined (FEATURE_REMOTE_WEB_UI)
   // Remote browser UI (remote/doc/SAD.md Part 1): an in-process
   // WebSocket server, by default on port 2240. WSJTX_REMOTE_PORT
@@ -1212,8 +1224,14 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
   m_tci = m_config.is_tci();
   m_tci_audio = (m_config.tci_audio() && m_config.is_tci());
 
+  bool local_rx_audio {true};
+#if defined (FEATURE_RADIO_LINK)
+  // the audio of a Radio Node stays on the Radio PC
+  m_radioNodeRx = m_config.rig_name () == RadioLinkTransceiver::rig_name;
+  local_rx_audio = !m_radioNodeRx;
+#endif
   if (!m_tci_audio) {
-    if (!m_config.audio_input_device ().isNull ())
+    if (local_rx_audio && !m_config.audio_input_device ().isNull ())
       {
         Q_EMIT startAudioInputStream (m_config.audio_input_device ()
                                       , m_rx_audio_buffer_frames
@@ -3648,8 +3666,26 @@ void MainWindow::on_actionSettings_triggered()           // Setup Dialog (Settin
     m_tci_audio = (m_config.tci_audio() && m_config.is_tci());  // update m_tci_audio
     bool was_monitoring = m_monitoring;
     if (m_monitoring && (m_config.restart_tci () or !m_tci_audio)) on_monitorButton_clicked (false);
+    bool local_rx_audio {true};
+    bool rx_audio_returns {false};
+#if defined (FEATURE_RADIO_LINK)
+    {
+      // the audio of a Radio Node stays on the Radio PC: let go of the
+      // sound card when a Radio Node becomes the rig, and take it
+      // again when a local rig does
+      auto const was_radio_node = m_radioNodeRx;
+      m_radioNodeRx = m_config.rig_name () == RadioLinkTransceiver::rig_name;
+      local_rx_audio = !m_radioNodeRx;
+      rx_audio_returns = was_radio_node && !m_radioNodeRx;
+      if (m_radioNodeRx && !was_radio_node)
+        {
+          QMetaObject::invokeMethod (m_soundInput, "stop", Qt::QueuedConnection);
+        }
+    }
+#endif
     if (!m_tci_audio) {
-      if(m_config.restart_audio_input () && !m_config.audio_input_device ().isNull ()) {
+      if(local_rx_audio && (m_config.restart_audio_input () || rx_audio_returns)
+         && !m_config.audio_input_device ().isNull ()) {
         Q_EMIT startAudioInputStream (m_config.audio_input_device ()
                                       , m_rx_audio_buffer_frames
                                       , m_detector, m_downSampleFactor
@@ -8993,6 +9029,30 @@ void MainWindow::doubleClickOnCall(Qt::KeyboardModifiers modifiers)
     m_muted = false;
   }
 }
+
+#if defined (FEATURE_RADIO_LINK)
+void MainWindow::radioNodeSpectrum (RadioLink::SpectrumRow const& row)
+{
+  // Takes the place of the part of dataSink() that feeds the signal
+  // meter and the waterfall. There is no audio here, so nothing is
+  // decoded (that needs L1 Receive of the radio link).
+  if (!m_radioNodeRx || !ui) return;
+
+  static float s[NSMAX];
+  auto const count = qMin (int (NSMAX), row.bins.size ());
+  std::copy (row.bins.constBegin (), row.bins.constBegin () + count, s);
+  std::fill (s + count, s + NSMAX, 0.f);
+
+  m_px = row.rxLevelDb;
+  m_pxmax = row.rxPeakDb;
+  ui->signal_meter_widget->setValue (m_px, m_pxmax);
+  if (m_monitoring)
+    {
+      m_wideGraph->setDiskUTC (-1);
+      m_wideGraph->dataSink2 (s, row.binHz, row.halfSymbol, false, m_px);
+    }
+}
+#endif
 
 #if defined (FEATURE_REMOTE_WEB_UI)
 void MainWindow::remoteDoubleClick (QString const& lineText, int window, quint8 modifiers)

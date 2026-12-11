@@ -7,6 +7,8 @@
 #include <QDateTime>
 #include <QMetaObject>
 
+#include "Receiver.hpp"
+
 #include "moc_Node.cpp"
 
 namespace
@@ -21,10 +23,12 @@ namespace
 
 namespace RadioLink
 {
-  Node::Node (TransceiverFactory * factory, TransceiverFactory::ParameterPack const& rig, QObject * parent)
+  Node::Node (TransceiverFactory * factory, TransceiverFactory::ParameterPack const& rig
+              , Receiver * receiver, QObject * parent)
     : Link {parent}
     , factory_ {factory}
     , rigParameters_ (rig)
+    , receiver_ {receiver}
     , instance_ {static_cast<quint64> (QDateTime::currentMSecsSinceEpoch ())}
     , retryTimer_ {new QTimer {this}}
     , rig_ {nullptr}
@@ -34,6 +38,11 @@ namespace RadioLink
     retryTimer_->setSingleShot (true);
     retryTimer_->setInterval (retry_interval_ms);
     connect (retryTimer_, &QTimer::timeout, this, &Node::openRig);
+    if (receiver_)
+      {
+        connect (receiver_, &Receiver::row, this, &Node::spectrum);
+        connect (receiver_, &Receiver::note, this, &Node::note);
+      }
     rigThread_.start ();
   }
 
@@ -58,6 +67,7 @@ namespace RadioLink
     connection.roundTripMs = 0;
     Q_EMIT connectionChanged (connection);
 
+    if (receiver_) receiver_->start ();
     openRig ();
   }
 
@@ -65,6 +75,7 @@ namespace RadioLink
   {
     wanted_ = false;
     retryTimer_->stop ();
+    if (receiver_) receiver_->stop ();
     closeRig ();
 
     status_.rigOnline = false;

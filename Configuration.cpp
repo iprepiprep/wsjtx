@@ -194,6 +194,9 @@
 #include "item_delegates/MessageItemDelegate.hpp"
 #include "Transceiver/TransceiverFactory.hpp"
 #include "Transceiver/Transceiver.hpp"
+#if defined (FEATURE_RADIO_LINK)
+#include "remote/RadioLink/RadioLinkTransceiver.hpp"
+#endif
 #include "models/Bands.hpp"
 #include "models/IARURegions.hpp"
 #include "models/Modes.hpp"
@@ -3011,6 +3014,11 @@ void Configuration::impl::set_rig_invariants ()
     ui_->sound_input_channel_combo_box->setCurrentIndex (0);
     ui_->sound_output_channel_combo_box->setCurrentIndex (0);
   }
+#if defined (FEATURE_RADIO_LINK)
+  // the audio of a Radio Node stays on the Radio PC, so there is no
+  // sound card to choose here
+  ui_->soundcard_group_box->setEnabled (rig != RadioLinkTransceiver::rig_name);
+#endif
   ui_->test_CAT_push_button->setStyleSheet ({});
   ui_->CAT_poll_interval_label->setEnabled (!asynchronous_CAT);
   ui_->CAT_poll_interval_spin_box->setEnabled (!asynchronous_CAT);
@@ -3152,7 +3160,14 @@ void Configuration::impl::set_rig_invariants ()
 
 bool Configuration::impl::validate ()
 {
-  if (ui_->sound_input_combo_box->currentIndex () < 0
+  // with a Radio Node no sound card of this PC is used, so none is asked for
+  bool sound_card_used {true};
+#if defined (FEATURE_RADIO_LINK)
+  sound_card_used = ui_->rig_combo_box->currentText () != RadioLinkTransceiver::rig_name;
+#endif
+
+  if (sound_card_used
+      && ui_->sound_input_combo_box->currentIndex () < 0
       && next_audio_input_device_.isNull ())
     {
       find_tab (ui_->sound_input_combo_box);
@@ -3160,7 +3175,8 @@ bool Configuration::impl::validate ()
       return false;
     }
 
-  if (ui_->sound_input_channel_combo_box->currentIndex () < 0
+  if (sound_card_used
+      && ui_->sound_input_channel_combo_box->currentIndex () < 0
       && next_audio_input_device_.isNull ())
     {
       find_tab (ui_->sound_input_combo_box);
@@ -3168,7 +3184,8 @@ bool Configuration::impl::validate ()
       return false;
     }
 
-  if (ui_->sound_output_combo_box->currentIndex () < 0
+  if (sound_card_used
+      && ui_->sound_output_combo_box->currentIndex () < 0
       && next_audio_output_device_.isNull ())
     {
       find_tab (ui_->sound_output_combo_box);

@@ -329,10 +329,14 @@ if (FEATURE_RADIO_LINK)
     remote/RadioLink/Link.cpp
     remote/RadioLink/Wire.cpp
     remote/RadioLink/Client.cpp
+    remote/RadioLink/SpectrumFeed.cpp
     )
   set (rig_CXXSRCS
     remote/RadioLink/rig_main.cpp
     remote/RadioLink/Node.cpp
+    remote/RadioLink/Receiver.cpp
+    Detector/Detector.cpp       # with Audio/soundin.cpp: the receive audio, as in wsjtx
+    Audio/soundin.cpp
     remote/RadioLink/Service.cpp
     remote/RadioLink/ModemState.cpp
     getfile.cpp                 # gran (), which rig control in wsjt_qt uses
@@ -1839,7 +1843,7 @@ if (FEATURE_RADIO_LINK)
         )
     endif ()
   endif ()
-  target_link_libraries (rig wsjt_cxx Qt5::Network Qt5::WebSockets ${FFTW3_LIBRARIES} ${LIBM_LIBRARIES})
+  target_link_libraries (rig wsjt_cxx Qt5::Network Qt5::WebSockets Qt5::Multimedia ${FFTW3_LIBRARIES} ${LIBM_LIBRARIES})
 endif ()
 
 # make a library for WSJT-X UDP servers

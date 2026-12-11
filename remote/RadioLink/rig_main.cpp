@@ -5,9 +5,11 @@
 // interface, and gives wsjtx.exe on another PC control of the radio
 // through the radio link (remote/RadioLink/Link.hpp).
 //
-// Built so far: control of the radio's dial frequency and reporting
-// of the radio's state. The decoder, the encoder, audio, slot timing
-// and keying are not in rig.exe yet.
+// Built so far: control of the radio's dial frequency, reporting of
+// the radio's state, and the spectrum of the receive audio for the
+// waterfall and the signal meter of wsjtx.exe. The decoder, the
+// encoder, transmit audio, slot timing and keying are not in rig.exe
+// yet.
 //
 // The radio is the one set up in wsjtx.exe on the same PC: rig.exe reads
 // the radio settings from the settings file of wsjtx.exe (or from the
@@ -43,6 +45,8 @@
 #include "remote/RadioLink/Link.hpp"
 #include "remote/RadioLink/Wire.hpp"
 #include "remote/RadioLink/Node.hpp"
+#include "remote/RadioLink/Receiver.hpp"
+#include "Audio/AudioDevice.hpp"
 #include "remote/RadioLink/Service.hpp"
 
 #if defined (Q_OS_WIN)
@@ -104,6 +108,30 @@ namespace
     return rig;
   }
 
+  // An audio device as wsjtx.exe saves it (Configuration::impl::write_settings ()):
+  // the input under "SoundInName" and "AudioInputChannel", the output
+  // under "SoundOutName" and "AudioOutputChannel".
+  void read_audio_settings (QString const& path, char const * name_key, char const * channel_key
+                            , QString * device_name, AudioDevice::Channel * channel)
+  {
+    QSettings settings {path, QSettings::IniFormat};
+    settings.beginGroup ("Configuration");
+    *device_name = settings.value (name_key).toString ();
+    auto const channel_name = settings.value (channel_key, "Mono").toString ();
+    // a radio that carries its own audio (TCI) saves no channel of a sound card
+    *channel = "Left" == channel_name || "Right" == channel_name || "Both" == channel_name
+      ? AudioDevice::fromString (channel_name) : AudioDevice::Mono;
+  }
+
+  bool has_audio_device (QAudio::Mode mode, QString const& name)
+  {
+    for (auto const& device : QAudioDeviceInfo::availableDevices (mode))
+      {
+        if (device.deviceName () == name) return true;
+      }
+    return false;
+  }
+
   void register_types ()
   {
     // what rig control and the radio link pass between threads
@@ -139,6 +167,11 @@ int main (int argc, char * argv[])
   QCoreApplication application {argc, argv};
   try
     {
+#if defined (Q_OS_WIN)
+      // the log is written as UTF-8; tell the console, so that names
+      // of audio devices with characters such as (R) show correctly
+      SetConsoleOutputCP (CP_UTF8);
+#endif
       // as wsjtx.exe: the classic locale for the C and C++ libraries
       std::locale::global (std::locale::classic ());
 
@@ -166,6 +199,18 @@ int main (int argc, char * argv[])
       parser.addOption (port_option);
       QCommandLineOption list_option {"list-rigs", "List the names of the radios that can be controlled, then exit."};
       parser.addOption (list_option);
+      QCommandLineOption audio_option {"audio-in"
+          , "Take the receive audio from the audio input <name> of this PC. Without this "
+            "option the audio input of the settings is used."
+          , "name"};
+      parser.addOption (audio_option);
+      QCommandLineOption audio_out_option {"audio-out"
+          , "Send the transmit audio to the audio output <name> of this PC. Without this "
+            "option the audio output of the settings is used."
+          , "name"};
+      parser.addOption (audio_out_option);
+      QCommandLineOption list_audio_option {"list-audio", "List the names of the audio inputs and outputs of this PC, then exit."};
+      parser.addOption (list_audio_option);
       QCommandLineOption verbose_option {"verbose", "Also show the informational messages of rig control."};
       parser.addOption (verbose_option);
       parser.process (application);
@@ -185,6 +230,21 @@ int main (int argc, char * argv[])
                 {
                   std::cout << name.toStdString () << std::endl;
                 }
+            }
+          return 0;
+        }
+
+      if (parser.isSet (list_audio_option))
+        {
+          std::cout << "Audio inputs (SoundInName, --audio-in):" << std::endl;
+          for (auto const& device : QAudioDeviceInfo::availableDevices (QAudio::AudioInput))
+            {
+              std::cout << "  " << device.deviceName ().toStdString () << std::endl;
+            }
+          std::cout << "Audio outputs (SoundOutName, --audio-out):" << std::endl;
+          for (auto const& device : QAudioDeviceInfo::availableDevices (QAudio::AudioOutput))
+            {
+              std::cout << "  " << device.deviceName ().toStdString () << std::endl;
             }
           return 0;
         }
@@ -229,7 +289,52 @@ int main (int argc, char * argv[])
         }
       say (QString {"radio: %1"}.arg (radio.rig_name));
 
-      RadioLink::Node node {&factory, radio};
+      // the receive audio, for the waterfall and the signal meter of wsjtx.exe
+      QString audio_name;
+      AudioDevice::Channel audio_channel {AudioDevice::Mono};
+      read_audio_settings (settings_path, "SoundInName", "AudioInputChannel", &audio_name, &audio_channel);
+      if (parser.isSet (audio_option))
+        {
+          audio_name = parser.value (audio_option);
+        }
+      auto const audio_device = RadioLink::Receiver::findDevice (audio_name);
+      if (audio_device.isNull ())
+        {
+          say (audio_name.isEmpty ()
+               ? QString {"audio input: none is set up, so there is no waterfall. See --audio-in."}
+               : QString {"audio input: \"%1\" is not on this PC, so there is no waterfall. See --list-audio."}.arg (audio_name));
+        }
+      else
+        {
+          say (QString {"audio input: %1 (%2)"}.arg (audio_name, AudioDevice::toString (audio_channel)));
+        }
+      RadioLink::Receiver receiver {audio_device, audio_channel};
+
+      // The transmit audio. Nothing is sent to it yet: transmitting
+      // needs the Send operation (L2), which is not built. It is read
+      // and checked now so that a wrong name shows up at once.
+      QString audio_out_name;
+      AudioDevice::Channel audio_out_channel {AudioDevice::Mono};
+      read_audio_settings (settings_path, "SoundOutName", "AudioOutputChannel", &audio_out_name, &audio_out_channel);
+      if (parser.isSet (audio_out_option))
+        {
+          audio_out_name = parser.value (audio_out_option);
+        }
+      if (audio_out_name.isEmpty ())
+        {
+          say ("audio output: none is set up. See --audio-out.");
+        }
+      else if (!has_audio_device (QAudio::AudioOutput, audio_out_name))
+        {
+          say (QString {"audio output: \"%1\" is not on this PC. See --list-audio."}.arg (audio_out_name));
+        }
+      else
+        {
+          say (QString {"audio output: %1 (%2), not used until transmitting is built"}
+               .arg (audio_out_name, AudioDevice::toString (audio_out_channel)));
+        }
+
+      RadioLink::Node node {&factory, radio, &receiver};
       RadioLink::Service service {&node, node.instance ()};
       QObject::connect (&node, &RadioLink::Node::note, &say);
       QObject::connect (&service, &RadioLink::Service::note, &say);

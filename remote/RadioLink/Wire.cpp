@@ -3,6 +3,8 @@
 #include <cmath>
 #include <limits>
 
+#include <QDataStream>
+#include <QIODevice>
 #include <QJsonDocument>
 #include <QJsonValue>
 
@@ -26,6 +28,11 @@ namespace
     *result = static_cast<unsigned> (number);
     return true;
   }
+
+  // the binary frame of a spectrum row, see Wire.hpp
+  quint32 const spectrum_magic {0x364C5257};
+  int const spectrum_header_size {36};
+  qint16 const spectrum_zero {-32768};
 }
 
 namespace RadioLink
@@ -145,6 +152,57 @@ namespace RadioLink
       message["op"] = Op::error;
       message["text"] = text;
       return message;
+    }
+
+    QByteArray spectrum (SpectrumRow const& row)
+    {
+      QByteArray frame;
+      frame.reserve (spectrum_header_size + 2 * row.bins.size ());
+      QDataStream out {&frame, QIODevice::WriteOnly};
+      out.setByteOrder (QDataStream::LittleEndian);
+      out.setFloatingPointPrecision (QDataStream::SinglePrecision);
+      out << spectrum_magic << row.slot.startMs << row.slot.periodMs << qint32 (row.halfSymbol)
+          << row.binHz << row.rxLevelDb << row.rxPeakDb << quint32 (row.bins.size ());
+      for (auto const value : row.bins)
+        {
+          qint16 packed {spectrum_zero};
+          if (value > 0.f)
+            {
+              auto const scaled = std::round (1000.f * std::log10 (value));
+              packed = static_cast<qint16> (qBound (-32767.f, scaled, 32767.f));
+            }
+          out << packed;
+        }
+      return frame;
+    }
+
+    bool toSpectrum (QByteArray const& frame, SpectrumRow * row)
+    {
+      if (frame.size () < spectrum_header_size) return false;
+      QDataStream in {frame};
+      in.setByteOrder (QDataStream::LittleEndian);
+      in.setFloatingPointPrecision (QDataStream::SinglePrecision);
+      quint32 magic;
+      qint32 half_symbol;
+      quint32 count;
+      SpectrumRow result;
+      in >> magic >> result.slot.startMs >> result.slot.periodMs >> half_symbol
+         >> result.binHz >> result.rxLevelDb >> result.rxPeakDb >> count;
+      if (spectrum_magic != magic || !(result.binHz > 0.f)
+          || qint64 (frame.size ()) != spectrum_header_size + 2 * qint64 (count))
+        {
+          return false;
+        }
+      result.halfSymbol = half_symbol;
+      result.bins.resize (static_cast<int> (count));
+      for (auto& value : result.bins)
+        {
+          qint16 packed;
+          in >> packed;
+          value = spectrum_zero == packed ? 0.f : std::pow (10.f, packed / 1000.f);
+        }
+      *row = result;
+      return true;
     }
   }
 }
