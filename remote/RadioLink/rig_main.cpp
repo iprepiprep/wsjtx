@@ -5,11 +5,11 @@
 // interface, and gives wsjtx.exe on another PC control of the radio
 // through the radio link (remote/RadioLink/Link.hpp).
 //
-// Built so far: control of the radio's dial frequency, reporting of
-// the radio's state, and the spectrum of the receive audio for the
-// waterfall and the signal meter of wsjtx.exe. The decoder, the
-// encoder, transmit audio, slot timing and keying are not in rig.exe
-// yet.
+// Built so far: control of the radio's dial frequency and antenna
+// tuner, reporting of the radio's state, the spectrum of the receive
+// audio for the waterfall and the signal meter of wsjtx.exe, and the
+// decoder (FT8). The encoder, transmit audio, slot timing and keying
+// are not in rig.exe yet.
 //
 // The radio is the one set up in wsjtx.exe on the same PC: rig.exe reads
 // the radio settings from the settings file of wsjtx.exe (or from the
@@ -46,6 +46,7 @@
 #include "remote/RadioLink/Wire.hpp"
 #include "remote/RadioLink/Node.hpp"
 #include "remote/RadioLink/Receiver.hpp"
+#include "remote/RadioLink/Decoder.hpp"
 #include "Audio/AudioDevice.hpp"
 #include "remote/RadioLink/Service.hpp"
 
@@ -209,6 +210,12 @@ int main (int argc, char * argv[])
             "option the audio output of the settings is used."
           , "name"};
       parser.addOption (audio_out_option);
+      QCommandLineOption audio_file_option {"audio-file"
+          , "For trying things out without a radio: take the receive audio from the WAV "
+            "<file> (12000 Hz, 16 bit, one channel, as wsjtx.exe saves them) in place of "
+            "an audio input. It is played once in every slot."
+          , "file"};
+      parser.addOption (audio_file_option);
       QCommandLineOption list_audio_option {"list-audio", "List the names of the audio inputs and outputs of this PC, then exit."};
       parser.addOption (list_audio_option);
       QCommandLineOption verbose_option {"verbose", "Also show the informational messages of rig control."};
@@ -298,17 +305,45 @@ int main (int argc, char * argv[])
           audio_name = parser.value (audio_option);
         }
       auto const audio_device = RadioLink::Receiver::findDevice (audio_name);
-      if (audio_device.isNull ())
+      if (parser.isSet (audio_file_option))
+        {
+          // said below
+        }
+      else if (audio_device.isNull ())
         {
           say (audio_name.isEmpty ()
-               ? QString {"audio input: none is set up, so there is no waterfall. See --audio-in."}
-               : QString {"audio input: \"%1\" is not on this PC, so there is no waterfall. See --list-audio."}.arg (audio_name));
+               ? QString {"audio input: none is set up, so there is no waterfall and nothing is decoded. See --audio-in."}
+               : QString {"audio input: \"%1\" is not on this PC, so there is no waterfall and nothing is decoded. See --list-audio."}.arg (audio_name));
         }
       else
         {
           say (QString {"audio input: %1 (%2)"}.arg (audio_name, AudioDevice::toString (audio_channel)));
         }
       RadioLink::Receiver receiver {audio_device, audio_channel};
+      auto have_audio = !audio_device.isNull ();
+      if (parser.isSet (audio_file_option))
+        {
+          auto const path = QFileInfo {parser.value (audio_file_option)}.absoluteFilePath ();
+          QString why;
+          if (!receiver.setAudioFile (path, &why))
+            {
+              std::cerr << "rig: cannot use " << QDir::toNativeSeparators (path).toStdString ()
+                        << " as receive audio: " << why.toStdString () << std::endl;
+              return 2;
+            }
+          have_audio = true;
+          say (QString {"audio input: replaced by the recording %1, played once in every slot"}
+               .arg (QDir::toNativeSeparators (path)));
+        }
+
+      // The decoder for that audio. Like wsjtx.exe with its --rig-name,
+      // every rig.exe on this PC (one per port) has shared memory and
+      // folders of its own.
+      auto const instance_name = RadioLink::Wire::defaultPort == port
+        ? QString {"WSJT-X Radio Node"} : QString {"WSJT-X Radio Node %1"}.arg (port);
+      QDir const decoder_dir {QDir {QStandardPaths::writableLocation (QStandardPaths::GenericDataLocation)}
+                                .absoluteFilePath (instance_name)};
+      RadioLink::Decoder decoder {instance_name, decoder_dir, decoder_dir.absoluteFilePath ("temp")};
 
       // The transmit audio. Nothing is sent to it yet: transmitting
       // needs the Send operation (L2), which is not built. It is read
@@ -334,7 +369,7 @@ int main (int argc, char * argv[])
                .arg (audio_out_name, AudioDevice::toString (audio_out_channel)));
         }
 
-      RadioLink::Node node {&factory, radio, &receiver};
+      RadioLink::Node node {&factory, radio, &receiver, have_audio ? &decoder : nullptr};
       RadioLink::Service service {&node, node.instance ()};
       QObject::connect (&node, &RadioLink::Node::note, &say);
       QObject::connect (&service, &RadioLink::Service::note, &say);

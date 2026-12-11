@@ -727,6 +727,11 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
   RadioLink::registerMetaTypes ();
   connect (RadioLink::SpectrumFeed::instance (), &RadioLink::SpectrumFeed::row
            , this, &MainWindow::radioNodeSpectrum);
+  // ... and so are the decoded messages (L1)
+  connect (RadioLink::SpectrumFeed::instance (), &RadioLink::SpectrumFeed::received
+           , this, &MainWindow::radioNodeDecoded);
+  connect (RadioLink::SpectrumFeed::instance (), &RadioLink::SpectrumFeed::passFinished
+           , this, &MainWindow::radioNodePassFinished);
 #endif
 
 #if defined (FEATURE_REMOTE_WEB_UI)
@@ -6262,8 +6267,14 @@ void MainWindow::readFromStdout()                             //readFromStdout
     bDisplayPoints=(m_mode=="FT4" or m_mode=="FT8") and
       (m_specOp==SpecOp::ARRL_DIGI or m_ActiveStationsWidget->isVisible());
   }
+#if defined (FEATURE_RADIO_LINK)
+  // with a Radio Node the lines come from radioNodeLine(), not from the local jt9
+  while(m_radioNodeRx ? !m_radioNodeLines.isEmpty () : proc_jt9.canReadLine()) {
+    auto line_read = m_radioNodeRx ? m_radioNodeLines.takeFirst () : proc_jt9.readLine ();
+#else
   while(proc_jt9.canReadLine()) {
     auto line_read = proc_jt9.readLine ();
+#endif
 
     QString the_line = QString(line_read);
     if(ui->actionEnable_QSY_Popups->isChecked() || m_qsymonitorWidget) showQSYMessage(the_line);
@@ -9047,8 +9058,8 @@ void MainWindow::doubleClickOnCall(Qt::KeyboardModifiers modifiers)
 void MainWindow::radioNodeSpectrum (RadioLink::SpectrumRow const& row)
 {
   // Takes the place of the part of dataSink() that feeds the signal
-  // meter and the waterfall. There is no audio here, so nothing is
-  // decoded (that needs L1 Receive of the radio link).
+  // meter and the waterfall. There is no audio here: the Radio Node
+  // decodes, see radioNodeDecoded().
   if (!m_radioNodeRx || !ui) return;
 
   static float s[NSMAX];
@@ -9064,6 +9075,40 @@ void MainWindow::radioNodeSpectrum (RadioLink::SpectrumRow const& row)
       m_wideGraph->setDiskUTC (-1);
       m_wideGraph->dataSink2 (s, row.binHz, row.halfSymbol, false, m_px);
     }
+}
+#endif
+
+#if defined (FEATURE_RADIO_LINK)
+void MainWindow::radioNodeDecoded (RadioLink::DecodedMessage const& message)
+{
+  // The line the local decoder would have written for this message
+  // (lib/decoder.f90, ft8_decoded), so that it takes the same path:
+  //   hhmmss snr(4) dt(5) hz(5) " ~ " space text(37) space annotation(2)
+  auto text = message.text.left (37).leftJustified (37, ' ');
+  if (message.lowConfidence) text[36] = '?';
+  auto const line = QString::asprintf ("%s%4d%5.1f%5d ~  "
+                                       , QDateTime::fromMSecsSinceEpoch (message.slot.startMs, Qt::UTC)
+                                           .toString ("hhmmss").toLatin1 ().constData ()
+                                       , message.snrDb, double (message.dtS), message.offsetHz)
+    + text + ' ' + (message.apType > 0 ? QString {"a%1"}.arg (message.apType % 10) : QString {"  "});
+  radioNodeLine (message.slot, line.toUtf8 ());
+}
+
+void MainWindow::radioNodePassFinished (RadioLink::DecodePassFinished const& pass)
+{
+  // decodeDone() looks here to see whether this was the last pass over the slot
+  dec_data.params.nzhsym = pass.lastPass ? 50 : 41;
+  radioNodeLine (pass.slot, QString::asprintf ("<DecodeFinished>%4d%4d%9d", 0, pass.decoded, 0).toLatin1 ());
+}
+
+void MainWindow::radioNodeLine (RadioLink::Slot const& slot, QByteArray const& line)
+{
+  if (!m_radioNodeRx || !ui || !m_monitoring) return;
+  // what decode() notes when it starts the local decoder
+  m_dateTimeSeqStart = QDateTime::fromMSecsSinceEpoch (slot.startMs, Qt::UTC);
+  m_radioNodeLines.append (line + '\n');
+  // readFromStdout() may return before it has taken every line; each call takes at least one
+  while (m_radioNodeRx && !m_radioNodeLines.isEmpty ()) readFromStdout ();
 }
 #endif
 

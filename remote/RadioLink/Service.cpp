@@ -26,6 +26,13 @@ namespace RadioLink
     connect (server_, &QWebSocketServer::newConnection, this, &Service::handleNewConnection);
     connect (node_, &Link::statusChanged, this, &Service::handleStatus);
     connect (node_, &Link::spectrum, this, &Service::handleSpectrum);
+    // decoded messages go to every connected wsjtx.exe, and are never left out
+    connect (node_, &Link::received, this, [this] (DecodedMessage const& message) {
+        sendToAll (Wire::toText (Wire::decoded (message)));
+      });
+    connect (node_, &Link::passFinished, this, [this] (DecodePassFinished const& pass) {
+        sendToAll (Wire::toText (Wire::passFinished (pass)));
+      });
   }
 
   Service::~Service ()
@@ -162,6 +169,14 @@ namespace RadioLink
           {
             it.key ()->sendBinaryMessage (frame);
           }
+      }
+  }
+
+  void Service::sendToAll (QString const& text)
+  {
+    for (auto it = peers_.begin (); it != peers_.end (); ++it)
+      {
+        it.key ()->sendTextMessage (text);
       }
   }
 

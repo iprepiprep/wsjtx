@@ -89,10 +89,14 @@ int RadioLinkTransceiver::do_start ()
   // ... and then acted on in this thread.
   connect (link_, &RadioLink::Link::connectionChanged, this, &RadioLinkTransceiver::handleConnection, Qt::QueuedConnection);
   connect (link_, &RadioLink::Link::statusChanged, this, &RadioLinkTransceiver::handleStatus, Qt::QueuedConnection);
-  // Waterfall data does not pass through rig control: it goes
-  // straight to where the main window picks it up.
+  // Waterfall data and decoded messages do not pass through rig
+  // control: they go straight to where the main window picks them up.
   connect (link_, &RadioLink::Link::spectrum
            , RadioLink::SpectrumFeed::instance (), &RadioLink::SpectrumFeed::row);
+  connect (link_, &RadioLink::Link::received
+           , RadioLink::SpectrumFeed::instance (), &RadioLink::SpectrumFeed::received);
+  connect (link_, &RadioLink::Link::passFinished
+           , RadioLink::SpectrumFeed::instance (), &RadioLink::SpectrumFeed::passFinished);
 
   linkThread_->start ();
   QMetaObject::invokeMethod (link_, "open", Qt::QueuedConnection);

@@ -8,6 +8,7 @@
 #include "Radio.hpp"
 #include "Status.hpp"
 #include "Spectrum.hpp"
+#include "Receive.hpp"
 #include "RigCommands.hpp"
 
 /**
@@ -30,6 +31,8 @@
  * | setFrequency | wsjtx.exe to rig.exe | hz, seq                                | L3 RadioLink::Link::setFrequency() |
  * | tune         | wsjtx.exe to rig.exe | type ("carrier" or "antennaTuner"), on, seq | L3 RadioLink::Link::tune()   |
  * | setTuner     | wsjtx.exe to rig.exe | on, seq                                | L3 RadioLink::Link::setTuner()    |
+ * | decoded      | rig.exe to wsjtx.exe | slotStartMs, slotPeriodMs, mode, snr, dt, hz, text, lowConfidence, ap | L1 RadioLink::Link::received() |
+ * | passFinished | rig.exe to wsjtx.exe | slotStartMs, slotPeriodMs, lastPass, decoded | L1 RadioLink::Link::passFinished() |
  * | error        | rig.exe to wsjtx.exe | text                                  | a message rig.exe could not act on |
  * | (binary)     | rig.exe to wsjtx.exe | see below                              | L6 RadioLink::Link::spectrum()    |
  *
@@ -74,7 +77,7 @@ namespace RadioLink
   namespace Wire
   {
     /** @brief Version of the message set. Both ends must use the same one. */
-    constexpr int protocolVersion {3};
+    constexpr int protocolVersion {4};
 
     /** @brief TCP port rig.exe listens on unless told otherwise. */
     constexpr quint16 defaultPort {2242};
@@ -87,6 +90,8 @@ namespace RadioLink
       char const * const setFrequency {"setFrequency"};
       char const * const tune {"tune"};
       char const * const setTuner {"setTuner"};
+      char const * const decoded {"decoded"};
+      char const * const passFinished {"passFinished"};
       char const * const error {"error"};
     }
 
@@ -160,6 +165,25 @@ namespace RadioLink
      * @return False when a member is missing or has the wrong type.
      */
     bool toSetTuner (QJsonObject const& message, bool * on, unsigned * sequenceNumber);
+
+    /** @brief The message for RadioLink::Link::received(). */
+    QJsonObject decoded (DecodedMessage const& message);
+
+    /**
+     * @brief Read a decoded message.
+     * @return False when the slot, the mode or the text is missing or
+     * cannot be used.
+     */
+    bool toDecoded (QJsonObject const& message, DecodedMessage * decoded);
+
+    /** @brief The message for RadioLink::Link::passFinished(). */
+    QJsonObject passFinished (DecodePassFinished const& pass);
+
+    /**
+     * @brief Read a passFinished message.
+     * @return False when the slot is missing or cannot be used.
+     */
+    bool toPassFinished (QJsonObject const& message, DecodePassFinished * pass);
 
     /**
      * @brief The message rig.exe answers with when it cannot act on a message.

@@ -8,6 +8,7 @@
 #include <QMetaObject>
 
 #include "Receiver.hpp"
+#include "Decoder.hpp"
 
 #include "moc_Node.cpp"
 
@@ -24,11 +25,12 @@ namespace
 namespace RadioLink
 {
   Node::Node (TransceiverFactory * factory, TransceiverFactory::ParameterPack const& rig
-              , Receiver * receiver, QObject * parent)
+              , Receiver * receiver, Decoder * decoder, QObject * parent)
     : Link {parent}
     , factory_ {factory}
     , rigParameters_ (rig)
     , receiver_ {receiver}
+    , decoder_ {receiver ? decoder : nullptr}
     , instance_ {static_cast<quint64> (QDateTime::currentMSecsSinceEpoch ())}
     , retryTimer_ {new QTimer {this}}
     , rig_ {nullptr}
@@ -42,6 +44,15 @@ namespace RadioLink
       {
         connect (receiver_, &Receiver::row, this, &Node::spectrum);
         connect (receiver_, &Receiver::note, this, &Node::note);
+      }
+    if (decoder_)
+      {
+        // in the same thread and at once: the decoder takes the audio
+        // from the buffer the receiver has just filled
+        connect (receiver_, &Receiver::row, decoder_, &Decoder::handleRow, Qt::DirectConnection);
+        connect (decoder_, &Decoder::received, this, &Node::received);
+        connect (decoder_, &Decoder::passFinished, this, &Node::passFinished);
+        connect (decoder_, &Decoder::note, this, &Node::note);
       }
     rigThread_.start ();
   }
@@ -67,6 +78,7 @@ namespace RadioLink
     connection.roundTripMs = 0;
     Q_EMIT connectionChanged (connection);
 
+    if (decoder_) decoder_->start ();
     if (receiver_) receiver_->start ();
     openRig ();
   }
@@ -76,6 +88,7 @@ namespace RadioLink
     wanted_ = false;
     retryTimer_->stop ();
     if (receiver_) receiver_->stop ();
+    if (decoder_) decoder_->stop ();
     closeRig ();
 
     status_.rigOnline = false;

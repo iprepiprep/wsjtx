@@ -139,8 +139,10 @@ The operations are those of the radio link in SAD Part 2 (L1 to L7).
 - [ ] Row timing for modes other than FT8
 
 **L1 Receive**
-- [ ] Decoder in rig.exe
-- [ ] Decoded messages to wsjtx (Band Activity stays empty until then)
+- [x] Decoder in rig.exe: FT8, three passes per slot, 200 to 4000 Hz (checked with a recording)
+- [x] Decoded messages to wsjtx: Band Activity, Rx Frequency, ALL.TXT (checked with a recording; not yet with the FT-710)
+- [ ] Modes other than FT8 (needs the mode from L3)
+- [ ] A-priori decoding and the decode range of the waterfall (needs L5)
 
 **L5 Listening context**
 - [ ] Own call, DX call, QSO progress, offsets to rig.exe
@@ -157,6 +159,7 @@ The operations are those of the radio link in SAD Part 2 (L1 to L7).
 **rig.exe**
 - [x] Radio settings from a settings file of wsjtx (`--settings`) (checked)
 - [x] Audio devices from the settings file or `--audio-in` / `--audio-out`, `--list-audio` (checked)
+- [x] A recording in place of the audio input, for trying things out without a radio (`--audio-file`) (checked)
 - [x] `deploy.bat` copies the programs and `rig-ft10.ini` to the other PC (checked to a local folder)
 
 **Tests**

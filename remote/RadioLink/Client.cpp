@@ -177,6 +177,16 @@ namespace RadioLink
       {
         Q_EMIT statusChanged (Wire::toStatus (message));
       }
+    else if (op == Wire::Op::decoded)
+      {
+        DecodedMessage decoded;
+        if (Wire::toDecoded (message, &decoded)) Q_EMIT received (decoded);
+      }
+    else if (op == Wire::Op::passFinished)
+      {
+        DecodePassFinished pass;
+        if (Wire::toPassFinished (message, &pass)) Q_EMIT passFinished (pass);
+      }
     else if (op == Wire::Op::error)
       {
         qWarning () << "Radio Node at" << target_ << "refused a message:" << message.value ("text").toString ();

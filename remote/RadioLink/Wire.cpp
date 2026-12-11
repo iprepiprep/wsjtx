@@ -29,6 +29,26 @@ namespace
     return true;
   }
 
+  void put_slot (QJsonObject * message, RadioLink::Slot const& slot)
+  {
+    (*message)["slotStartMs"] = static_cast<double> (slot.startMs);
+    (*message)["slotPeriodMs"] = static_cast<double> (slot.periodMs);
+  }
+
+  bool to_slot (QJsonObject const& message, RadioLink::Slot * slot)
+  {
+    double start;
+    unsigned period;
+    if (!to_whole_number (message.value ("slotStartMs"), 9007199254740992., &start)
+        || !to_unsigned (message.value ("slotPeriodMs"), &period) || !period)
+      {
+        return false;
+      }
+    slot->startMs = static_cast<qint64> (start);
+    slot->periodMs = period;
+    return true;
+  }
+
   // the binary frame of a spectrum row, see Wire.hpp
   quint32 const spectrum_magic {0x364C5257};
   int const spectrum_header_size {36};
@@ -185,6 +205,60 @@ namespace RadioLink
           return false;
         }
       *on = message.value ("on").toBool ();
+      return true;
+    }
+
+    QJsonObject decoded (DecodedMessage const& decoded)
+    {
+      QJsonObject message;
+      message["op"] = Op::decoded;
+      put_slot (&message, decoded.slot);
+      message["mode"] = Modes::name (decoded.mode);
+      message["snr"] = decoded.snrDb;
+      message["dt"] = std::round (10. * decoded.dtS) / 10.; // the decoder gives tenths of a second
+      message["hz"] = decoded.offsetHz;
+      message["text"] = decoded.text;
+      message["lowConfidence"] = decoded.lowConfidence;
+      message["ap"] = decoded.apType;
+      return message;
+    }
+
+    bool toDecoded (QJsonObject const& message, DecodedMessage * decoded)
+    {
+      DecodedMessage result;
+      auto const mode = message.value ("mode").toString ();
+      if (!to_slot (message, &result.slot) || mode.isEmpty () || !message.value ("text").isString ())
+        {
+          return false;
+        }
+      result.mode = Modes::value (mode);
+      result.snrDb = message.value ("snr").toInt ();
+      result.dtS = static_cast<float> (message.value ("dt").toDouble ());
+      result.offsetHz = message.value ("hz").toInt ();
+      result.text = message.value ("text").toString ();
+      result.lowConfidence = message.value ("lowConfidence").toBool ();
+      result.apType = message.value ("ap").toInt ();
+      *decoded = result;
+      return true;
+    }
+
+    QJsonObject passFinished (DecodePassFinished const& pass)
+    {
+      QJsonObject message;
+      message["op"] = Op::passFinished;
+      put_slot (&message, pass.slot);
+      message["lastPass"] = pass.lastPass;
+      message["decoded"] = pass.decoded;
+      return message;
+    }
+
+    bool toPassFinished (QJsonObject const& message, DecodePassFinished * pass)
+    {
+      DecodePassFinished result;
+      if (!to_slot (message, &result.slot)) return false;
+      result.lastPass = message.value ("lastPass").toBool ();
+      result.decoded = message.value ("decoded").toInt ();
+      *pass = result;
       return true;
     }
 

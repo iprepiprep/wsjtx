@@ -336,6 +336,7 @@ if (FEATURE_RADIO_LINK)
     remote/RadioLink/rig_main.cpp
     remote/RadioLink/Node.cpp
     remote/RadioLink/Receiver.cpp
+    remote/RadioLink/Decoder.cpp
     Detector/Detector.cpp       # with Audio/soundin.cpp: the receive audio, as in wsjtx
     Audio/soundin.cpp
     remote/RadioLink/Service.cpp
