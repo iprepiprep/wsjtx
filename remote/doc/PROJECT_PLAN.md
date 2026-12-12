@@ -117,16 +117,16 @@ The operations are those of the radio link in SAD Part 2 (L1 to L7).
 - [x] Antenna tuner on/off (checked with Hamlib's dummy radio)
 - [x] Antenna tuner tune cycle (checked with Hamlib's dummy radio)
 - [x] Tune with a carrier, limited to 30 s by rig.exe (checked with Hamlib's dummy radio)
-- [ ] Mode
+- [ ] Mode (FT4, FT2, FT8.......)
 - [x] Tx power: the Pwr control sets the audio level at rig.exe (sent and accepted; the level was not measured)
-- [ ] Split / separate transmit frequency
+- [ ] Split / separate transmit frequency (between 1500 and 2000 Hz, so radio filter does not cancel harmonics)
 
 **L4 Status**
 - [x] Radio online or not, with the reason (checked)
 - [x] Dial frequency, PTT state, S-meter, power, SWR
 - [x] Antenna tuner state and capabilities (checked with Hamlib's dummy radio)
 - [ ] ALC
-- [ ] Mode of the radio
+- [x] Mode of the radio (Data, USB etc.)
 - [ ] Clock state of the Radio PC
 - [x] Transmit reports: started, completed, refused, ended early (checked); wsjtx shows refusals in the status bar (not checked)
 
@@ -171,6 +171,7 @@ The operations are those of the radio link in SAD Part 2 (L1 to L7).
 **rig.exe**
 - [x] Radio settings from a settings file of wsjtx (`--settings`) (checked)
 - [x] Audio devices from the settings file or `--audio-in` / `--audio-out`, `--list-audio` (checked)
+- [x] Mode of the radio from the settings file (`DataMode`: Data, USB or None), set when control of the radio is gained and with every frequency (checked with Hamlib's dummy radio)
 - [x] Protection settings in the group `[RadioNode]` of the settings file: `SwrLimit`, `TxRanges`, `TxInhibit`; rig.exe does not start when one cannot be read (checked)
 - [x] A recording in place of the audio input, for trying things out without a radio (`--audio-file`) (checked)
 - [x] `deploy.bat` copies the programs and `rig-ft10.ini` to the other PC (checked to a local folder)

@@ -69,6 +69,7 @@ namespace RadioLink
     , txStartTimer_ {new QTimer {this}}
     , txLimitTimer_ {new QTimer {this}}
     , txTailTimer_ {new QTimer {this}}
+    , rigMode_ {Transceiver::UNK}
     , inhibitTimer_ {new QTimer {this}}
     , inhibitSeen_ {false}
     , instance_ {static_cast<quint64> (QDateTime::currentMSecsSinceEpoch ())}
@@ -194,6 +195,7 @@ namespace RadioLink
         connect (rig_, &Transceiver::finished, rig_, &QObject::deleteLater, Qt::QueuedConnection);
 
         wanted_state_ = Transceiver::TransceiverState {};
+        wanted_state_.mode (rigMode_);
         Q_EMIT startRig (lastSequence_);
       }
     catch (std::exception const& e)
@@ -251,6 +253,11 @@ namespace RadioLink
     if (came_online)
       {
         Q_EMIT note (QString {"radio online, dial %1 Hz"}.arg (status_.dialFrequency));
+        if (Transceiver::UNK != rigMode_ && rig_)
+          {
+            // put the radio into its mode now, not only with the first command
+            Q_EMIT setRig (wanted_state_, lastSequence_);
+          }
       }
     Q_EMIT statusChanged (status_);
 

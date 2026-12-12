@@ -31,6 +31,7 @@
 #include <QStandardPaths>
 #include <QDir>
 #include <QFileInfo>
+#include <QFile>
 #include <QHostAddress>
 #include <QDateTime>
 #include <QVariant>
@@ -183,6 +184,51 @@ namespace
         return false;
       }
     protection->inhibit = "true" == inhibit || "1" == inhibit;
+    return true;
+  }
+
+  // The mode the radio is put into: "Mode" on the Radio tab of the
+  // settings of wsjtx.exe, saved as "DataMode". The value is of a type
+  // of wsjtx.exe that rig.exe does not have, so the line is read as
+  // text. By hand it can also be written as DataMode=Data, USB or None.
+  // False when the line cannot be understood.
+  bool read_rig_mode (QString const& path, Transceiver::MODE * mode, QString * name)
+  {
+    *mode = Transceiver::UNK;
+    *name = "None";
+    QFile file {path};
+    if (!file.open (QIODevice::ReadOnly | QIODevice::Text)) return true; // no settings, said elsewhere
+    auto in_group = false;
+    while (!file.atEnd ())
+      {
+        auto const line = QString::fromUtf8 (file.readLine ()).trimmed ();
+        if (line.startsWith ('['))
+          {
+            in_group = "[Configuration]" == line;
+            continue;
+          }
+        if (!in_group || !line.startsWith ("DataMode=")) continue;
+        auto const value = line.mid (9).trimmed ();
+        // wsjtx.exe writes some letters of the name as \xNN
+        auto plain = value;
+        plain.replace ("\\x64", "d").replace ("\\x61", "a");
+        if (plain.contains ("data_mode_data") || !value.compare ("Data", Qt::CaseInsensitive)
+            || !value.compare ("Data/Pkt", Qt::CaseInsensitive))
+          {
+            *mode = Transceiver::DIG_U;
+            *name = "Data/Pkt";
+          }
+        else if (plain.contains ("data_mode_USB") || !value.compare ("USB", Qt::CaseInsensitive))
+          {
+            *mode = Transceiver::USB;
+            *name = "USB";
+          }
+        else if (!plain.contains ("data_mode_none") && value.compare ("None", Qt::CaseInsensitive))
+          {
+            return false;
+          }
+        return true;
+      }
     return true;
   }
 
@@ -362,6 +408,14 @@ int main (int argc, char * argv[])
           }
       }
       if (parser.isSet (inhibit_option)) protection.inhibit = true;
+      auto rig_mode = Transceiver::UNK;
+      QString rig_mode_name;
+      if (!read_rig_mode (settings_path, &rig_mode, &rig_mode_name))
+        {
+          std::cerr << "rig: DataMode in " << QDir::toNativeSeparators (settings_path).toStdString ()
+                    << " must be Data, USB or None" << std::endl;
+          return 2;
+        }
       auto const no_readings = !(radio.poll_interval & do__pwr);
 
       say (QString {"rig %1 - WSJT-X Radio Node"}.arg (application.applicationVersion ()));
@@ -380,6 +434,9 @@ int main (int argc, char * argv[])
           return 2;
         }
       say (QString {"radio: %1"}.arg (radio.rig_name));
+      say (Transceiver::UNK == rig_mode
+           ? QString {"radio mode: left as it is at the radio (DataMode is None)"}
+           : QString {"radio mode: the radio is put into %1"}.arg (rig_mode_name));
 
       // the receive audio, for the waterfall and the signal meter of wsjtx.exe
       QString audio_name;
@@ -467,6 +524,7 @@ int main (int argc, char * argv[])
 
       RadioLink::Node node {&factory, radio, &receiver, have_audio ? &decoder : nullptr, &transmitter};
       node.setProtection (protection);
+      node.setRigMode (rig_mode);
       RadioLink::Service service {&node, node.instance ()};
       QObject::connect (&node, &RadioLink::Node::note, &say);
       QObject::connect (&service, &RadioLink::Service::note, &say);

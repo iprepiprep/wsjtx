@@ -131,6 +131,15 @@ namespace RadioLink
      */
     void setProtection (Protection const& protection) {protection_ = protection;}
 
+    /**
+     * @brief Set the mode the radio is put into, as the setting
+     * "Mode" of wsjtx.exe does for a local radio: it is asked for when
+     * control of the radio is gained and with every frequency. To be
+     * called before open(). Transceiver::UNK, which is how it starts:
+     * the mode of the radio is left alone.
+     */
+    void setRigMode (Transceiver::MODE mode) {rigMode_ = mode;}
+
     /** @brief The latest status, as last given by statusChanged(). */
     Status const& status () const {return status_;}
 
@@ -202,6 +211,7 @@ namespace RadioLink
     QTimer * txLimitTimer_;       // to the latest end
     QTimer * txTailTimer_;        // from the end of the audio to unkeying
     Protection protection_;
+    Transceiver::MODE rigMode_;   // what the radio is put into; UNK: left alone
     QTimer * inhibitTimer_;       // looks for the transmit inhibit
     bool inhibitSeen_;            // what was last said about it in the log
     quint64 instance_;
