@@ -8423,6 +8423,17 @@ void MainWindow::guiUpdate()
 //Once per second (onesec)
   if(nsec != m_sec0) {
 
+#if defined (FEATURE_RADIO_LINK)
+    // What is listened for goes to the Radio Node when it changes,
+    // and once in every period besides, before its decoder starts, so
+    // that a Radio Node that was restarted or reconnected has it.
+    if (m_radioNodeRx)
+      {
+        auto const period = qMax (1, qRound (m_TRperiod));
+        radioNodeListeningContext (nsec % period == period / 2);
+      }
+#endif
+
     // reset earlyDecodes for 2-stage or 3-stage decoding, or if QRG > 45 MHz
     if (m_mode=="FT8" && !m_diskData && ((m_multithreadFT8 && m_ft8DecoderStart<2) or m_freqNominal>45000000)) {
       QDateTime now = QDateTime::currentDateTimeUtc();
@@ -9135,6 +9146,33 @@ void MainWindow::radioNodeTransmit ()
       return;
     }
   radioNodeSendMessage ();
+}
+
+void MainWindow::radioNodeListeningContext (bool again)
+{
+  // what decode () gives the decoder of a local radio
+  RadioLink::ListeningContext context;
+  context.myCall = m_config.my_callsign ().left (16);
+  context.myGrid = m_config.my_grid ().left (16);
+  context.dxCall = ui->dxCallEntry->text ().trimmed ().left (16);
+  context.dxGrid = ui->dxGridEntry->text ().trimmed ().left (16);
+  context.qsoProgress = static_cast<RadioLink::QsoProgress> (qBound (0, static_cast<int> (m_QSOProgress), 5));
+  context.rxOffsetHz = qBound (0, m_wideGraph->rxFreq (), 20000);
+  context.txOffsetHz = qBound (0, ui->TxFreqSpinBox->value (), 20000);
+  auto const low = m_wideGraph->nStartFreq ();
+  auto const high = m_wideGraph->Fmax ();
+  if (low >= 0 && high > low && high <= 20000)
+    {
+      context.decodeLowHz = low;
+      context.decodeHighHz = high;
+    }
+  context.decodeDepth = qBound (1, m_ndepth & 3, 3);
+  context.aPriori = ui->actionEnable_AP_FT8->isVisible () && ui->actionEnable_AP_FT8->isChecked ();
+
+  if (!again && m_radioNodeContextSent && context == m_radioNodeContext) return;
+  m_radioNodeContext = context;
+  m_radioNodeContextSent = true;
+  Q_EMIT RadioLink::SpectrumFeed::instance ()->listeningContext (context);
 }
 
 void MainWindow::radioNodeSendMessage ()

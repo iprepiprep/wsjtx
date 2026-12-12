@@ -284,7 +284,12 @@ namespace RadioLink
   }
 
   void Client::setMode (Modes::Mode, unsigned) {notCarried ("setMode");}
-  void Client::setListeningContext (ListeningContext const&) {notCarried ("setListeningContext");}
+
+  void Client::setListeningContext (ListeningContext const& context)
+  {
+    if (ConnectionState::connected != connection_.state) return;
+    socket_->sendTextMessage (Wire::toText (Wire::listeningContext (context)));
+  }
 
   void Client::notCarried (char const * operation)
   {

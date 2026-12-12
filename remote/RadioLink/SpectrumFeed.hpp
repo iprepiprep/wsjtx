@@ -7,6 +7,7 @@
 #include "Receive.hpp"
 #include "Send.hpp"
 #include "Status.hpp"
+#include "ListeningContext.hpp"
 
 namespace RadioLink
 {
@@ -58,6 +59,9 @@ namespace RadioLink
 
     /** @brief The main window sets the transmit level (the Pwr control). */
     void txAttenuation (qreal attenuationDb) const;
+
+    /** @brief The main window says what it listens for. */
+    void listeningContext (RadioLink::ListeningContext const& context) const;
 
   private:
     SpectrumFeed () = default;

@@ -12,6 +12,7 @@
 #include <QStringList>
 
 #include "commons.h"
+#include "Radio.hpp"
 
 #include "moc_Decoder.cpp"
 
@@ -27,6 +28,7 @@ namespace
   int const hung_check {40};            // a pass still running here is given up
   int const low_hz {200};
   int const high_hz {4000};
+  int const max_hz {5000};          // the audio goes no higher
 
   int const restart_interval_ms {5000}; // before jt9 is started again after it ended
 
@@ -51,6 +53,7 @@ namespace RadioLink
     , busy_ {false}
     , passHalfSymbol_ {0}
     , decodedInSlot_ {0}
+    , lastTransmitMs_ {0}
   {
     connect (process_, &QProcess::readyReadStandardOutput, this, &Decoder::readOutput);
     connect (process_, static_cast<void (QProcess::*) (int, QProcess::ExitStatus)> (&QProcess::finished)
@@ -196,6 +199,37 @@ namespace RadioLink
       }
   }
 
+  void Decoder::setContext (ListeningContext const& context)
+  {
+    auto wanted = context;
+    wanted.decodeHighHz = qMin (wanted.decodeHighHz, max_hz);
+    if (wanted.decodeLowHz < 0 || wanted.decodeHighHz > max_hz || wanted.decodeLowHz >= wanted.decodeHighHz)
+      {
+        wanted.decodeLowHz = low_hz;
+        wanted.decodeHighHz = high_hz;
+      }
+    wanted.decodeDepth = qBound (1, wanted.decodeDepth, 3);
+
+    // said in the log when something other than the state of the QSO changes
+    auto was = context_;
+    was.qsoProgress = wanted.qsoProgress;
+    if (was != wanted)
+      {
+        Q_EMIT note (QString {"decoder: %1 to %2 Hz, depth %3, a-priori decoding %4, own call %5, DX call %6, receiving at %7 Hz, transmitting at %8 Hz"}
+                     .arg (wanted.decodeLowHz).arg (wanted.decodeHighHz).arg (wanted.decodeDepth)
+                     .arg (wanted.aPriori ? "on" : "off")
+                     .arg (wanted.myCall.isEmpty () ? QString {"not set"} : wanted.myCall)
+                     .arg (wanted.dxCall.isEmpty () ? QString {"none"} : wanted.dxCall)
+                     .arg (wanted.rxOffsetHz).arg (wanted.txOffsetHz));
+      }
+    context_ = wanted;
+  }
+
+  void Decoder::transmitted ()
+  {
+    lastTransmitMs_ = QDateTime::currentMSecsSinceEpoch ();
+  }
+
   void Decoder::startPass (Slot const& slot, int halfSymbol)
   {
     if (busy_) return;          // the pass before still runs: this one is left out
@@ -213,22 +247,23 @@ namespace RadioLink
     p.nutc = time.hour () * 10000 + time.minute () * 100 + time.second ();
     p.ndiskdat = false;
     p.ntrperiod = int (slot.periodMs / 1000);
-    p.nQSOProgress = 0;
-    p.nfqso = 1500;
-    p.nftx = 1500;
+    p.nQSOProgress = static_cast<int> (context_.qsoProgress);
+    p.nfqso = context_.rxOffsetHz;
+    p.nftx = context_.txOffsetHz;
     p.newdat = true;
     p.npts8 = (halfSymbol * samples_per_symbol) / 16;
-    p.nfa = low_hz;
+    p.nfa = context_.decodeLowHz;
     p.nfSplit = 2700;
-    p.nfb = high_hz;
+    p.nfb = context_.decodeHighHz;
     p.ntol = 20;
     p.nzhsym = halfSymbol;
     p.nsubmode = 0;
     p.nagain = false;
     p.nagainfil = false;
-    p.ndepth = 3;
-    p.lft8apon = false;         // a-priori decoding needs the calls of the QSO (L5)
-    p.lapcqonly = true;
+    p.ndepth = context_.decodeDepth;
+    p.lft8apon = context_.aPriori;
+    // as wsjtx.exe: only CQ messages unless a message was sent in the last 5 minutes
+    p.lapcqonly = !lastTransmitMs_ || QDateTime::currentMSecsSinceEpoch () - lastTransmitMs_ > 300 * 1000;
     p.ljt65apon = false;
     p.napwid = 50;
     p.ntxmode = 8;
@@ -245,12 +280,15 @@ namespace RadioLink
     p.nexp_decode = 0;
     p.max_drift = 0;
     put (p.datetime, sizeof p.datetime, slot_start.toString ("yyyy-MMM-dd hh:mm").toLatin1 ());
-    put (p.mycall, sizeof p.mycall, QByteArray {});
-    put (p.mygrid, sizeof p.mygrid, QByteArray {});
-    put (p.hiscall, sizeof p.hiscall, QByteArray {});
-    put (p.hisgrid, sizeof p.hisgrid, QByteArray {});
-    put (p.mybcall, sizeof p.mybcall, QByteArray {});
-    put (p.hisbcall, sizeof p.hisbcall, QByteArray {});
+    // as MainWindow::decode (): a DX call of fewer than 3 characters has no base call
+    auto const dx_call = context_.dxCall.trimmed ().toUpper ();
+    put (p.mycall, sizeof p.mycall, context_.myCall.toLatin1 ());
+    put (p.mygrid, sizeof p.mygrid, context_.myGrid.toLatin1 ());
+    put (p.hiscall, sizeof p.hiscall, dx_call.toLatin1 ());
+    put (p.hisgrid, sizeof p.hisgrid, context_.dxGrid.toLatin1 ());
+    put (p.mybcall, sizeof p.mybcall, Radio::base_callsign (context_.myCall).toLatin1 ());
+    put (p.hisbcall, sizeof p.hisbcall
+         , dx_call.size () < 3 ? QByteArray {} : Radio::base_callsign (dx_call).toLatin1 ());
     p.b_even_seq = 0 == p.nutc % 10;
     p.b_superfox = false;
     p.yymmdd = -1;

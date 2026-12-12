@@ -127,7 +127,6 @@ The operations are those of the radio link in SAD Part 2 (L1 to L7).
 - [x] Antenna tuner state and capabilities (checked with Hamlib's dummy radio)
 - [ ] ALC
 - [x] Mode of the radio (Data, USB etc.)
-- [ ] Clock state of the Radio PC
 - [x] Transmit reports: started, completed, refused, ended early (checked); wsjtx shows refusals in the status bar (not checked)
 
 **L6 Spectrum**
@@ -142,10 +141,11 @@ The operations are those of the radio link in SAD Part 2 (L1 to L7).
 - [x] Decoder in rig.exe: FT8, three passes per slot, 200 to 4000 Hz (checked with a recording)
 - [x] Decoded messages to wsjtx: Band Activity, Rx Frequency, ALL.TXT (checked with a recording; not yet with the FT-710)
 - [ ] Modes other than FT8 (needs the mode from L3)
-- [ ] A-priori decoding and the decode range of the waterfall (needs L5)
+- [x] Decode range of the waterfall and decode depth of the Decode menu used by rig.exe (checked with a recording)
+- [x] A-priori decoding with the calls and progress of the QSO, when "Enable AP" is on in wsjtx (switched on and decoding as before; no `a1` to `a7` decode seen, the recording has no signal weak enough)
 
 **L5 Listening context**
-- [ ] Own call, DX call, QSO progress, offsets to rig.exe
+- [x] Own call and grid, DX call and grid, QSO progress, receive and transmit offsets, decode range, depth and "Enable AP" to rig.exe, on every change and once per period (checked)
 
 **L2 Send**
 - [x] Encoder, modulator and slot timing in rig.exe: FT8 (checked with Hamlib's dummy radio; not yet on the air)

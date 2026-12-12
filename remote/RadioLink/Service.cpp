@@ -145,6 +145,18 @@ namespace RadioLink
         Q_EMIT note (QString {"%1 setTuner %2"}.arg (peer.name).arg (on ? "on" : "off"));
         node_->setTuner (on, sequence_);
       }
+    else if (op == Wire::Op::listeningContext)
+      {
+        ListeningContext context;
+        if (!Wire::toListeningContext (message, &context))
+          {
+            refuse (socket, peer, "listeningContext needs \"myCall\", \"myGrid\", \"dxCall\", \"dxGrid\","
+                    " \"qsoProgress\" (0 to 5), \"rxHz\", \"txHz\", \"lowHz\" below \"highHz\","
+                    " \"depth\" (1 to 3) and \"ap\" (true or false)");
+            return;
+          }
+        node_->setListeningContext (context);
+      }
     else if (op == Wire::Op::setTxAttenuation)
       {
         qreal attenuation {0.};

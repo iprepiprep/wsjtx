@@ -7,6 +7,7 @@
 
 #include "Radio.hpp"
 #include "Status.hpp"
+#include "ListeningContext.hpp"
 #include "Spectrum.hpp"
 #include "Receive.hpp"
 #include "Send.hpp"
@@ -35,6 +36,7 @@
  * | setTxAttenuation | wsjtx.exe to rig.exe | db, seq                            | L3 RadioLink::Link::setTxAttenuation() |
  * | send         | wsjtx.exe to rig.exe | slotStartMs, slotPeriodMs, text, hz    | L2 RadioLink::Link::send()        |
  * | stop         | wsjtx.exe to rig.exe | none                                   | L2 RadioLink::Link::stop()        |
+ * | listeningContext | wsjtx.exe to rig.exe | myCall, myGrid, dxCall, dxGrid, qsoProgress (0 to 5), rxHz, txHz, lowHz, highHz, depth (1 to 3), ap | L5 RadioLink::Link::setListeningContext() |
  * | transmitReport | rig.exe to wsjtx.exe | kind, slotStartMs, slotPeriodMs, text, hz, outcome, cause, late | L4 RadioLink::Link::transmitReport() |
  * | decoded      | rig.exe to wsjtx.exe | slotStartMs, slotPeriodMs, mode, snr, dt, hz, text, lowConfidence, ap | L1 RadioLink::Link::received() |
  * | passFinished | rig.exe to wsjtx.exe | slotStartMs, slotPeriodMs, lastPass, decoded | L1 RadioLink::Link::passFinished() |
@@ -88,7 +90,7 @@ namespace RadioLink
   namespace Wire
   {
     /** @brief Version of the message set. Both ends must use the same one. */
-    constexpr int protocolVersion {5};
+    constexpr int protocolVersion {6};
 
     /** @brief TCP port rig.exe listens on unless told otherwise. */
     constexpr quint16 defaultPort {2242};
@@ -104,6 +106,7 @@ namespace RadioLink
       char const * const setTxAttenuation {"setTxAttenuation"};
       char const * const send {"send"};
       char const * const stop {"stop"};
+      char const * const listeningContext {"listeningContext"};
       char const * const transmitReport {"transmitReport"};
       char const * const decoded {"decoded"};
       char const * const passFinished {"passFinished"};
@@ -180,6 +183,18 @@ namespace RadioLink
      * @return False when a member is missing or has the wrong type.
      */
     bool toSetTuner (QJsonObject const& message, bool * on, unsigned * sequenceNumber);
+
+    /** @brief The message for RadioLink::Link::setListeningContext(). */
+    QJsonObject listeningContext (ListeningContext const& context);
+
+    /**
+     * @brief Read a listeningContext message.
+     * @return False when a member is missing, has the wrong type or
+     * is out of range: a text longer than 16 characters, a QSO
+     * progress outside 0 to 5, an offset outside 0 to 20000 Hz, a
+     * decode range that is empty or a depth outside 1 to 3.
+     */
+    bool toListeningContext (QJsonObject const& message, ListeningContext * context);
 
     /** @brief The message for RadioLink::Link::setTxAttenuation(). */
     QJsonObject setTxAttenuation (qreal attenuationDb, unsigned sequenceNumber);

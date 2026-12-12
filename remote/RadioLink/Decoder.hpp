@@ -8,6 +8,7 @@
 
 #include "Receive.hpp"
 #include "Spectrum.hpp"
+#include "ListeningContext.hpp"
 
 class QProcess;
 class QTimer;
@@ -30,10 +31,14 @@ namespace RadioLink
    * slot). A pass that falls due while the one before it still runs is
    * left out.
    *
-   * The mode and the listening context are not carried by the radio
-   * link yet, so the decoder works with fixed values: FT8, 200 to
-   * 4000 Hz, deep decoding, and no a-priori decoding (that needs the
-   * calls of the QSO, L5).
+   * The mode is not carried by the radio link yet, so the decoder
+   * works in FT8. What wsjtx.exe listens for comes with setContext()
+   * (L5): the calls and the progress of the QSO for a-priori
+   * decoding, the receive offset, which is decoded first, the decode
+   * range and the depth. Until one has come the decoder works with
+   * the values a RadioLink::ListeningContext starts with. As
+   * wsjtx.exe does, a-priori decoding is kept to CQ messages unless a
+   * message was transmitted in the last 5 minutes (transmitted()).
    *
    * handleRow() must be called in the thread of the receiver, right
    * after the receiver has computed the row, because the decoder takes
@@ -62,6 +67,16 @@ namespace RadioLink
 
     /** @brief Stop decoding and end `jt9`. */
     void stop ();
+
+    /**
+     * @brief Take what wsjtx.exe listens for. Used from the next pass on.
+     * @param context The context. A decode range that makes no sense
+     * is replaced by 200 to 4000 Hz.
+     */
+    void setContext (RadioLink::ListeningContext const& context);
+
+    /** @brief A message has gone on the air just now. */
+    void transmitted ();
 
     /**
      * @brief The receiver has computed a row: start a pass when one is due.
@@ -103,6 +118,8 @@ namespace RadioLink
     Slot passSlot_;               // the slot of the pass that runs, or ran last
     int passHalfSymbol_;          // and how much of the slot it covers
     int decodedInSlot_;           // messages found in passSlot_ so far
+    ListeningContext context_;    // what wsjtx.exe listens for
+    qint64 lastTransmitMs_;       // when a message last went on the air; 0: never
   };
 }
 

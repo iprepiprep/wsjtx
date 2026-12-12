@@ -529,6 +529,7 @@ namespace RadioLink
       {
         late = QDateTime::currentMSecsSinceEpoch () - txReport_.slot.startMs > tx_audio_starts_ms + 100;
         txRun_ = transmitter_->play ();
+        if (decoder_) decoder_->transmitted ();
       }
     report (TransmitOutcome::started, TransmitCause::none, late);
   }
@@ -584,11 +585,15 @@ namespace RadioLink
     Q_EMIT statusChanged (status_);
   }
 
+  void Node::setListeningContext (ListeningContext const& context)
+  {
+    if (decoder_) decoder_->setContext (context);
+  }
+
   //
   // operations that are not carried out yet
   //
   void Node::setMode (Modes::Mode, unsigned) {notCarriedOut ("setMode");}
-  void Node::setListeningContext (ListeningContext const&) {notCarriedOut ("setListeningContext");}
 
   void Node::notCarriedOut (char const * operation)
   {

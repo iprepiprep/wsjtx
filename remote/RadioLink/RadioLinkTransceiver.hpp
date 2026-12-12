@@ -94,6 +94,7 @@ private:
   void feedSend (RadioLink::SendRequest const&);
   void feedTuneCarrier (bool on);
   void feedTxAttenuation (qreal attenuationDb);
+  void feedListeningContext (RadioLink::ListeningContext const&);
   void closeLink ();
 
   QString address_;

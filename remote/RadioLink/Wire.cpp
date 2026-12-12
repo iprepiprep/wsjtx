@@ -228,6 +228,57 @@ namespace RadioLink
       return true;
     }
 
+    QJsonObject listeningContext (ListeningContext const& context)
+    {
+      QJsonObject message;
+      message["op"] = Op::listeningContext;
+      message["myCall"] = context.myCall;
+      message["myGrid"] = context.myGrid;
+      message["dxCall"] = context.dxCall;
+      message["dxGrid"] = context.dxGrid;
+      message["qsoProgress"] = static_cast<int> (context.qsoProgress);
+      message["rxHz"] = context.rxOffsetHz;
+      message["txHz"] = context.txOffsetHz;
+      message["lowHz"] = context.decodeLowHz;
+      message["highHz"] = context.decodeHighHz;
+      message["depth"] = context.decodeDepth;
+      message["ap"] = context.aPriori;
+      return message;
+    }
+
+    bool toListeningContext (QJsonObject const& message, ListeningContext * context)
+    {
+      ListeningContext result;
+      QString * const texts[] {&result.myCall, &result.myGrid, &result.dxCall, &result.dxGrid};
+      char const * const text_names[] {"myCall", "myGrid", "dxCall", "dxGrid"};
+      for (auto i = 0; i < 4; ++i)
+        {
+          auto const value = message.value (text_names[i]);
+          if (!value.isString () || value.toString ().size () > 16) return false;
+          *texts[i] = value.toString ();
+        }
+      unsigned progress {0}, rx {0}, tx {0}, low {0}, high {0}, depth {0};
+      if (!to_unsigned (message.value ("qsoProgress"), &progress) || progress > 5u
+          || !to_unsigned (message.value ("rxHz"), &rx) || rx > 20000u
+          || !to_unsigned (message.value ("txHz"), &tx) || tx > 20000u
+          || !to_unsigned (message.value ("lowHz"), &low)
+          || !to_unsigned (message.value ("highHz"), &high) || high > 20000u || low >= high
+          || !to_unsigned (message.value ("depth"), &depth) || depth < 1u || depth > 3u
+          || !message.value ("ap").isBool ())
+        {
+          return false;
+        }
+      result.qsoProgress = static_cast<QsoProgress> (progress);
+      result.rxOffsetHz = static_cast<int> (rx);
+      result.txOffsetHz = static_cast<int> (tx);
+      result.decodeLowHz = static_cast<int> (low);
+      result.decodeHighHz = static_cast<int> (high);
+      result.decodeDepth = static_cast<int> (depth);
+      result.aPriori = message.value ("ap").toBool ();
+      *context = result;
+      return true;
+    }
+
     QJsonObject setTxAttenuation (qreal attenuationDb, unsigned sequenceNumber)
     {
       QJsonObject message;

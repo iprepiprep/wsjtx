@@ -48,6 +48,7 @@ RadioLinkTransceiver::RadioLinkTransceiver (logger_type * logger, QString const&
   connect (feed, &RadioLink::SpectrumFeed::send, this, &RadioLinkTransceiver::feedSend);
   connect (feed, &RadioLink::SpectrumFeed::tuneCarrier, this, &RadioLinkTransceiver::feedTuneCarrier);
   connect (feed, &RadioLink::SpectrumFeed::txAttenuation, this, &RadioLinkTransceiver::feedTxAttenuation);
+  connect (feed, &RadioLink::SpectrumFeed::listeningContext, this, &RadioLinkTransceiver::feedListeningContext);
 }
 
 RadioLinkTransceiver::~RadioLinkTransceiver ()
@@ -243,6 +244,15 @@ void RadioLinkTransceiver::feedTxAttenuation (qreal attenuationDb)
   auto * const link = link_;
   QMetaObject::invokeMethod (link, [link, attenuationDb, sequence] {
       link->setTxAttenuation (attenuationDb, sequence);
+    }, Qt::QueuedConnection);
+}
+
+void RadioLinkTransceiver::feedListeningContext (RadioLink::ListeningContext const& context)
+{
+  if (!link_ || !started_) return;
+  auto * const link = link_;
+  QMetaObject::invokeMethod (link, [link, context] {
+      link->setListeningContext (context);
     }, Qt::QueuedConnection);
 }
 
